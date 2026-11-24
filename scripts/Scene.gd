@@ -466,7 +466,7 @@ func _layout_popup_windows() -> void:
 	note_input.size = Vector2(note_window.size) / window_scale
 	translate_result.position = Vector2.ZERO
 	translate_result.size = Vector2(translate_window.size) / window_scale
-	translate_input.size.x = translate_result.size.x - 16.0
+	translate_input.size.x = translate_result.size.x - 34.0
 	for popup_window in [timer_window, note_window, translate_window]:
 		var close_button: TextureButton = popup_window.get_node("Button_close")
 		close_button.scale = scale_vec

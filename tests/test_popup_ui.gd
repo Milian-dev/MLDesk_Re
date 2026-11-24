@@ -126,7 +126,7 @@ func _test_layout_and_wrapping(scene) -> void:
 	_check(timer_background.size == Vector2(300, 80) and timer_background.scale == Vector2.ONE, "timer background matches its full window size")
 	_check(scene.note_input.wrap_mode == TextEdit.LINE_WRAPPING_BOUNDARY and scene.note_input.autowrap_mode == TextServer.AUTOWRAP_WORD_SMART, "note uses smart wrapping at the editor boundary")
 	_check(not scene.note_input.context_menu_enabled and not scene.note_input.caret_move_on_right_click, "right dragging does not open a text menu or move the caret")
-	_check(scene.note_input.get_theme_stylebox("normal").get_content_margin(SIDE_TOP) >= 28.0, "note text reserves space below the close button")
+	_check(scene.note_input.get_theme_stylebox("normal").get_content_margin(SIDE_RIGHT) >= 24.0, "note text reserves space beside the close button")
 	var text := "These notes should wrap to the window width while preserving the stored text. ".repeat(12)
 	scene.note_input.text = text
 	scene.note_window.size = Vector2i(540, 300)

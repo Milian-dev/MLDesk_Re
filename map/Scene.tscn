@@ -63,8 +63,8 @@ animations = [{
 
 [sub_resource type="StyleBoxTexture" id="StyleBoxTexture_note"]
 content_margin_left = 6.0
-content_margin_top = 28.0
-content_margin_right = 6.0
+content_margin_top = 6.0
+content_margin_right = 28.0
 content_margin_bottom = 6.0
 texture = ExtResource("9_note_frame")
 texture_margin_left = 6.0
@@ -75,7 +75,7 @@ region_rect = Rect2(0, 0, 84, 100)
 
 [sub_resource type="StyleBoxTexture" id="StyleBoxTexture_translate"]
 content_margin_left = 8.0
-content_margin_top = 58.0
+content_margin_top = 34.0
 content_margin_right = 8.0
 content_margin_bottom = 8.0
 texture = ExtResource("9_note_frame")
@@ -252,10 +252,10 @@ bbcode_enabled = true
 selection_enabled = true
 
 [node name="LineEdit" type="LineEdit" parent="Window_translate/Window_translate" unique_id=1739204554]
-offset_left = 8.0
-offset_top = 28.0
-offset_right = 292.0
-offset_bottom = 52.0
+offset_left = 6.0
+offset_top = 4.0
+offset_right = 272.0
+offset_bottom = 26.0
 theme = ExtResource("5_eort7")
 placeholder_text = "word + Enter"
 max_length = 60
