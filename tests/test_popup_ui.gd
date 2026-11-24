@@ -33,7 +33,7 @@ class PopupScene:
 		pass
 	func _update_dinner_state() -> void:
 		pass
-	func _position_timer_window_over_pet() -> void:
+	func _position_timer_window() -> void:
 		timer_window.position = Vector2i(40, 40)
 
 var checks := 0

@@ -29,6 +29,7 @@ var base_pet_window_size := Vector2i(100, 100)
 var base_timer_window_size := Vector2i(300, 80)
 var base_note_window_size := Vector2i(300, 200)
 var base_translate_window_size := Vector2i(300, 240)
+var popup_open_order: Array[Window] = []
 var word_lookup = preload("res://scripts/WordLookup.gd").new()
 var note_save_delay := 0.5
 var setting_window_leave_grace_seconds := 0.5
@@ -521,6 +522,10 @@ func _connect_signals() -> void:
 		button_translate.pressed.connect(_on_button_translate_pressed)
 	if not translate_input.text_submitted.is_connected(_on_translate_submitted):
 		translate_input.text_submitted.connect(_on_translate_submitted)
+	for popup_window in [timer_window, note_window, translate_window, tip_window]:
+		var on_visibility := _on_popup_visibility_changed.bind(popup_window)
+		if not popup_window.visibility_changed.is_connected(on_visibility):
+			popup_window.visibility_changed.connect(on_visibility)
 	for popup_window in [timer_window, note_window, translate_window]:
 		if not popup_window.size_changed.is_connected(_layout_popup_windows):
 			popup_window.size_changed.connect(_layout_popup_windows)
@@ -1256,11 +1261,10 @@ func _on_button_timer_ok_pressed() -> void:
 	button_clock.disabled = true
 	clock_sprite.hide()
 	clock_sprite.stop()
+	if not timer_window.visible:
+		_position_timer_window()
 	timer_window.show()
 	_update_timer_label()
-	_position_timer_window_over_pet()
-	if tip_window.visible:
-		_position_tip_window()
 
 
 func _on_button_timer_cancel_pressed() -> void:
@@ -1466,89 +1470,108 @@ func _update_timer_label() -> void:
 	timer_label.text = "%02d:%02d" % [minutes, seconds]
 
 
-func _position_timer_window_over_pet() -> void:
-	timer_window.position = _get_timer_window_position(timer_window.size)
+func _position_timer_window() -> void:
+	_place_popup(timer_window)
 
 
 func _position_note_window() -> void:
-	_position_popup_above_timer(note_window)
+	_place_popup(note_window)
 
 
 func _position_translate_window() -> void:
-	_position_popup_above_timer(translate_window)
-
-
-func _position_popup_above_timer(popup_window: Window) -> void:
-	var timer_pos = timer_window.position
-	if not timer_window.visible:
-		timer_pos = _get_timer_window_position(timer_window.size)
-
-	var usable_rect = DisplayServer.screen_get_usable_rect()
-	var clamped_x = clampi(
-		timer_pos.x,
-		usable_rect.position.x,
-		usable_rect.end.x - popup_window.size.x
-	)
-	var clamped_y = clampi(
-		timer_pos.y - popup_window.size.y - note_window_gap,
-		usable_rect.position.y,
-		usable_rect.end.y - popup_window.size.y
-	)
-
-	popup_window.position = Vector2i(clamped_x, clamped_y)
+	_place_popup(translate_window)
 
 
 func _position_tip_window() -> void:
-	var timer_pos = timer_window.position
-	var timer_size = timer_window.size
-	if not timer_window.visible:
-		timer_pos = _get_timer_window_position(timer_size)
-
-	var usable_rect = DisplayServer.screen_get_usable_rect()
-	var clamped_x = clampi(
-		timer_pos.x,
-		usable_rect.position.x,
-		usable_rect.end.x - tip_window.size.x
-	)
-	var clamped_y = clampi(
-		timer_pos.y + timer_size.y + note_window_gap -100,
-		usable_rect.position.y,
-		usable_rect.end.y - tip_window.size.y
-	)
-
-	tip_window.position = Vector2i(clamped_x, clamped_y)
+	_place_popup(tip_window)
 
 
-func _reposition_popup_windows() -> void:
-	if timer_window.visible:
-		_position_timer_window_over_pet()
-
-	if note_window.visible:
-		_position_note_window()
-
-	if translate_window.visible:
-		_position_translate_window()
-
-	if tip_window.visible:
-		_position_tip_window()
-
-
-func _get_timer_window_position(popup_size: Vector2i) -> Vector2i:
-	var usable_rect = DisplayServer.screen_get_usable_rect()
-	var pet_center_screen = Vector2(get_window().position)
-
-	var clamped_x = clampi(
-		int(round(pet_center_screen.x + 50 * pet_scale - 150)),
-		usable_rect.position.x,
-		usable_rect.end.x - popup_size.x
-	)
-	var clamped_y = clampi(
-		int(round(pet_center_screen.y - 50)),
-		usable_rect.position.y,
-		usable_rect.end.y - popup_size.y
+# Places a popup next to the newest open popup (or the pet when none fits),
+# fully on screen and without covering the pet or any other open popup.
+func _place_popup(popup_window: Window) -> void:
+	var open_rects: Array[Rect2i] = []
+	for other in popup_open_order:
+		if other != popup_window and other.visible:
+			open_rects.append(Rect2i(other.position, other.size))
+	popup_window.position = _find_popup_position(
+		popup_window.size,
+		_get_pet_screen_rect(),
+		open_rects,
+		DisplayServer.screen_get_usable_rect(),
+		note_window_gap
 	)
 
-	return Vector2i(clamped_x, clamped_y)
+
+# open_rects are ordered oldest to newest. Tries above, below, left, right of
+# each open popup (newest first), then of the pet.
+func _find_popup_position(popup_size: Vector2i, pet_rect: Rect2i, open_rects: Array[Rect2i], screen: Rect2i, gap: int) -> Vector2i:
+	var blockers: Array[Rect2i] = [pet_rect]
+	blockers.append_array(open_rects)
+	var anchors: Array[Rect2i] = open_rects.duplicate()
+	anchors.reverse()
+	anchors.append(pet_rect)
+
+	for anchor in anchors:
+		for candidate in _get_popup_candidates(popup_size, anchor, screen, gap):
+			if _is_popup_spot_free(candidate, screen, blockers):
+				return candidate.position
+
+	# No free spot: fall back to above the pet, kept on screen.
+	return _clamp_rect_to_screen(_get_popup_candidates(popup_size, pet_rect, screen, gap)[0], screen).position
+
+
+func _get_popup_candidates(popup_size: Vector2i, anchor: Rect2i, screen: Rect2i, gap: int) -> Array[Rect2i]:
+	var center_x := anchor.position.x + (anchor.size.x - popup_size.x) / 2
+	var center_y := anchor.position.y + (anchor.size.y - popup_size.y) / 2
+	var spots: Array[Rect2i] = [
+		Rect2i(center_x, anchor.position.y - popup_size.y - gap, popup_size.x, popup_size.y),
+		Rect2i(center_x, anchor.end.y + gap, popup_size.x, popup_size.y),
+		Rect2i(anchor.position.x - popup_size.x - gap, center_y, popup_size.x, popup_size.y),
+		Rect2i(anchor.end.x + gap, center_y, popup_size.x, popup_size.y),
+	]
+	# Slide along the anchor's side to stay on screen (x for above/below, y for left/right).
+	for i in spots.size():
+		var spot := spots[i]
+		if i < 2:
+			spot.position.x = clampi(spot.position.x, screen.position.x, maxi(screen.position.x, screen.end.x - spot.size.x))
+		else:
+			spot.position.y = clampi(spot.position.y, screen.position.y, maxi(screen.position.y, screen.end.y - spot.size.y))
+		spots[i] = spot
+	return spots
+
+
+func _is_popup_spot_free(spot: Rect2i, screen: Rect2i, blockers: Array[Rect2i]) -> bool:
+	if not screen.encloses(spot):
+		return false
+	for blocker in blockers:
+		if spot.intersects(blocker):
+			return false
+	return true
+
+
+func _clamp_rect_to_screen(rect: Rect2i, screen: Rect2i) -> Rect2i:
+	rect.position.x = clampi(rect.position.x, screen.position.x, maxi(screen.position.x, screen.end.x - rect.size.x))
+	rect.position.y = clampi(rect.position.y, screen.position.y, maxi(screen.position.y, screen.end.y - rect.size.y))
+	return rect
+
+
+# The pet's visible body on screen (its collision box), or the whole pet window.
+func _get_pet_screen_rect() -> Rect2i:
+	var window := get_window()
+	var shape = collision_shape.shape if collision_shape != null else null
+	if shape is RectangleShape2D:
+		var half_size: Vector2 = shape.size * 0.5
+		var xf: Transform2D = collision_shape.global_transform
+		var bounds := Rect2(xf * -half_size, Vector2.ZERO).expand(xf * half_size)
+		bounds = bounds.expand(xf * Vector2(half_size.x, -half_size.y)).expand(xf * Vector2(-half_size.x, half_size.y))
+		return Rect2i(Vector2i(bounds.position.floor()) + window.position, Vector2i(bounds.size.ceil()))
+	return Rect2i(window.position, window.size)
+
+
+func _on_popup_visibility_changed(popup_window: Window) -> void:
+	popup_open_order.erase(popup_window)
+	if popup_window.visible:
+		popup_open_order.append(popup_window)
 
 
 func _finish_timer() -> void:
@@ -1579,7 +1602,8 @@ func _close_timer_window() -> void:
 
 
 func _position_clock_over_pet() -> void:
-	_position_timer_window_over_pet()
+	if not timer_window.visible:
+		_position_timer_window()
 	clock_sprite.position = Vector2(timer_window.size.x * 0.5, timer_window.size.y * 0.5)
 
 
