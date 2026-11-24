@@ -379,7 +379,8 @@ offset_right = 64.745
 offset_bottom = -7.0
 theme = ExtResource("2_l1do4")
 min_value = 1.0
-max_value = 4.0
+max_value = 5.0
+step = 0.5
 value = 1.0
 
 [node name="Label_text_size" type="Label" parent="Window_setting" unique_id=1739204560]

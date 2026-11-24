@@ -455,7 +455,6 @@ func _on_slider_text_size_value_changed(value: float) -> void:
 func _on_slider_pet_size_value_changed(value: float) -> void:
 	pet_scale = value
 	_apply_scale()
-	_reposition_popup_windows()
 	_update_mouse_mask()
 	_save_config()
 
