@@ -20,7 +20,7 @@ script = ExtResource("1_l1do4")
 offset_left = -42.0
 offset_top = -50.0
 offset_right = 48.0
-offset_bottom = 88.0
+offset_bottom = 114.0
 theme = ExtResource("2_l1do4")
 
 [node name="Button_drag" type="Button" parent="Window" unique_id=1320341258]
@@ -36,7 +36,7 @@ offset_right = -35.0
 offset_bottom = -43.0
 grow_horizontal = 2
 grow_vertical = 2
-scale = Vector2(11.196523, 17.248741)
+scale = Vector2(11.196523, 20.498741)
 
 [node name="Button_pet" type="Button" parent="Window" unique_id=1530434235]
 anchors_preset = -1
@@ -166,7 +166,7 @@ horizontal_alignment = 1
 vertical_alignment = 1
 autowrap_mode = 3
 
-[node name="Button_setting" type="Button" parent="Window" unique_id=986842719]
+[node name="Button_translate" type="Button" parent="Window" unique_id=1739204556]
 anchors_preset = -1
 anchor_left = 0.048
 anchor_top = 0.49
@@ -175,7 +175,38 @@ anchor_bottom = 0.69000006
 offset_left = -37.048
 offset_top = 58.51
 offset_right = 42.058
-offset_bottom = 82.31
+offset_bottom = 80.31
+grow_vertical = 2
+theme = ExtResource("2_l1do4")
+
+[node name="Label" type="Label" parent="Window/Button_translate" unique_id=1739204557]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -45.0
+offset_top = -24.5
+offset_right = 45.0
+offset_bottom = 24.5
+grow_horizontal = 2
+grow_vertical = 2
+theme = ExtResource("2_l1do4")
+text = "TRANS"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Button_setting" type="Button" parent="Window" unique_id=986842719]
+anchors_preset = -1
+anchor_left = 0.048
+anchor_top = 0.49
+anchor_right = 0.94200003
+anchor_bottom = 0.69000006
+offset_left = -37.048
+offset_top = 84.51
+offset_right = 42.058
+offset_bottom = 108.31
 grow_vertical = 2
 theme = ExtResource("2_l1do4")
 

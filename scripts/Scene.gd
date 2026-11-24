@@ -28,6 +28,8 @@ var note_window_gap := 0
 var base_pet_window_size := Vector2i(100, 100)
 var base_timer_window_size := Vector2i(300, 80)
 var base_note_window_size := Vector2i(300, 200)
+var base_translate_window_size := Vector2i(300, 240)
+var word_lookup = preload("res://scripts/WordLookup.gd").new()
 var note_save_delay := 0.5
 var setting_window_leave_grace_seconds := 0.5
 var animation_face_anchors: Dictionary = {}
@@ -100,6 +102,11 @@ var setting_window_open_time := 0.0
 @onready var note_panel: Sprite2D = $Window_note/Window_note
 @onready var note_input: TextEdit = $Window_note/Window_note/TextEdit
 @onready var button_close_note: TextureButton = $Window_note/Button_close
+@onready var translate_window: Window = $Window_translate
+@onready var translate_panel: Sprite2D = $Window_translate/Window_translate
+@onready var translate_input: LineEdit = $Window_translate/Window_translate/LineEdit
+@onready var translate_result: RichTextLabel = $Window_translate/Window_translate/Result
+@onready var button_close_translate: TextureButton = $Window_translate/Button_close
 @onready var tip_window: Window = $Window_tip
 @onready var tip_panel: Sprite2D = $Window_tip/Window_tip
 @onready var tip_input: TextEdit = $Window_tip/Window_tip/TextEdit
@@ -110,6 +117,7 @@ var setting_window_open_time := 0.0
 @onready var button_feed: Button = $Window_setting/Control/Window/Button_feed
 @onready var button_timer: Button = $Window_setting/Control/Window/Button_timer
 @onready var button_note: Button = $Window_setting/Control/Window/Button_note
+@onready var button_translate: Button = $Window_setting/Control/Window/Button_translate
 @onready var button_setting: Button = $Window_setting/Control/Window/Button_setting
 @onready var slider_pet_size: HSlider = $Window_setting/Control/Window_setting/HSlider_pet_size
 @onready var checkbox_startup: CheckBox = $Window_setting/Control/Window_setting/CheckBox_startup
@@ -273,6 +281,14 @@ func _setup_setting_window() -> void:
 	note_window.borderless = true
 	note_window.always_on_top = true
 	note_window.unresizable = true
+	translate_window.hide()
+	translate_window.initial_position = Window.WINDOW_INITIAL_POSITION_ABSOLUTE
+	translate_window.transparent_bg = true
+	translate_window.transparent = true
+	translate_window.borderless = true
+	translate_window.always_on_top = true
+	translate_window.unresizable = true
+	translate_input.set("keep_editing_on_text_submit", true)
 	tip_window.hide()
 	tip_window.initial_position = Window.WINDOW_INITIAL_POSITION_ABSOLUTE
 	tip_window.transparent_bg = true
@@ -427,12 +443,14 @@ func _apply_window_scale() -> void:
 	setting_ui.scale = scale_vec
 	timer_panel.scale = scale_vec
 	note_panel.scale = scale_vec
+	translate_panel.scale = scale_vec
 	tip_panel.scale = scale_vec
 	clock_sprite.scale = scale_vec * clock_size
 
 	setting_window.size = Vector2i(Vector2(setting_ui.size) * window_scale)
 	timer_window.size = Vector2i(Vector2(base_timer_window_size) * window_scale)
 	note_window.size = Vector2i(Vector2(base_note_window_size) * window_scale)
+	translate_window.size = Vector2i(Vector2(base_translate_window_size) * window_scale)
 	tip_window.size = Vector2i(Vector2(base_note_window_size) * window_scale)
 	_layout_popup_windows()
 
@@ -446,7 +464,10 @@ func _layout_popup_windows() -> void:
 	button_clock.size = Vector2(timer_window.size)
 	note_input.position = Vector2.ZERO
 	note_input.size = Vector2(note_window.size) / window_scale
-	for popup_window in [timer_window, note_window]:
+	translate_result.position = Vector2.ZERO
+	translate_result.size = Vector2(translate_window.size) / window_scale
+	translate_input.size.x = translate_result.size.x - 16.0
+	for popup_window in [timer_window, note_window, translate_window]:
 		var close_button: TextureButton = popup_window.get_node("Button_close")
 		close_button.scale = scale_vec
 		close_button.position = Vector2(popup_window.size.x - 24.0 * window_scale, 4.0 * window_scale)
@@ -461,7 +482,15 @@ func _connect_signals() -> void:
 		timer_window.close_requested.connect(_close_timer_window)
 	if not note_window.close_requested.is_connected(_hide_note_window):
 		note_window.close_requested.connect(_hide_note_window)
-	for popup_window in [timer_window, note_window]:
+	if not button_close_translate.pressed.is_connected(_hide_translate_window):
+		button_close_translate.pressed.connect(_hide_translate_window)
+	if not translate_window.close_requested.is_connected(_hide_translate_window):
+		translate_window.close_requested.connect(_hide_translate_window)
+	if not button_translate.pressed.is_connected(_on_button_translate_pressed):
+		button_translate.pressed.connect(_on_button_translate_pressed)
+	if not translate_input.text_submitted.is_connected(_on_translate_submitted):
+		translate_input.text_submitted.connect(_on_translate_submitted)
+	for popup_window in [timer_window, note_window, translate_window]:
 		if not popup_window.size_changed.is_connected(_layout_popup_windows):
 			popup_window.size_changed.connect(_layout_popup_windows)
 	if not idle_variant_timer.timeout.is_connected(_on_timer_idle_variant_timeout):
@@ -552,7 +581,7 @@ func INTERACTION():
 
 func _input(event) -> void:
 	if event is InputEventMouseButton and event.pressed:
-		if _is_mouse_on_popup_window(timer_window) or _is_mouse_on_popup_window(note_window):
+		if _is_mouse_on_any_popup():
 			return
 
 		if clock_sprite.visible and _is_mouse_on_clock():
@@ -581,6 +610,8 @@ func _input(event) -> void:
 				timer_window.position += Vector2i(pet_delta)
 			if note_window.visible:
 				note_window.position += Vector2i(pet_delta)
+			if translate_window.visible:
+				translate_window.position += Vector2i(pet_delta)
 			if tip_window.visible:
 				tip_window.position += Vector2i(pet_delta)
 
@@ -591,7 +622,7 @@ func _input(event) -> void:
 
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
-			if _is_mouse_on_popup_window(timer_window) or _is_mouse_on_popup_window(note_window):
+			if _is_mouse_on_any_popup():
 				return
 			if _is_mouse_on_pet():
 				_start_drag()
@@ -599,12 +630,12 @@ func _input(event) -> void:
 			if is_dragging:
 				_stop_drag()
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_MIDDLE and event.pressed:
-		if _is_mouse_on_popup_window(timer_window) or _is_mouse_on_popup_window(note_window):
+		if _is_mouse_on_any_popup():
 			return
 		if _is_mouse_on_pet():
 			_show_random_tip()
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
-		if _is_mouse_on_popup_window(timer_window) or _is_mouse_on_popup_window(note_window):
+		if _is_mouse_on_any_popup():
 			return
 		if _is_mouse_on_pet():
 			_show_setting_window_at_mouse()
@@ -670,6 +701,14 @@ func _is_mouse_on_pet() -> bool:
 		)
 
 	return false
+
+
+func _is_mouse_on_any_popup() -> bool:
+	return (
+		_is_mouse_on_popup_window(timer_window)
+		or _is_mouse_on_popup_window(note_window)
+		or _is_mouse_on_popup_window(translate_window)
+	)
 
 
 func _is_mouse_on_popup_window(popup_window: Window) -> bool:
@@ -933,6 +972,27 @@ func _on_button_note_pressed() -> void:
 	_grab_focus_next_frame(note_input)
 
 
+func _on_button_translate_pressed() -> void:
+	if translate_window.visible:
+		_hide_translate_window()
+		return
+
+	_hide_setting_window()
+	_position_translate_window()
+	translate_window.show()
+	_grab_focus_next_frame(translate_input, true)
+
+
+func _on_translate_submitted(text: String) -> void:
+	translate_result.text = word_lookup.format_entry(text)
+	translate_result.scroll_to_line(0)
+	translate_input.select_all()
+
+
+func _hide_translate_window() -> void:
+	translate_window.hide()
+
+
 func _on_note_input_text_changed() -> void:
 	if note_save_timer != null:
 		note_save_timer.start()
@@ -1056,6 +1116,7 @@ func _hide_to_tray() -> void:
 	_hide_setting_window()
 	timer_window.hide()
 	note_window.hide()
+	translate_window.hide()
 	_update_tray_menu_label()
 
 
@@ -1376,6 +1437,14 @@ func _position_timer_window_over_pet() -> void:
 
 
 func _position_note_window() -> void:
+	_position_popup_above_timer(note_window)
+
+
+func _position_translate_window() -> void:
+	_position_popup_above_timer(translate_window)
+
+
+func _position_popup_above_timer(popup_window: Window) -> void:
 	var timer_pos = timer_window.position
 	if not timer_window.visible:
 		timer_pos = _get_timer_window_position(timer_window.size)
@@ -1384,15 +1453,15 @@ func _position_note_window() -> void:
 	var clamped_x = clampi(
 		timer_pos.x,
 		usable_rect.position.x,
-		usable_rect.end.x - note_window.size.x
+		usable_rect.end.x - popup_window.size.x
 	)
 	var clamped_y = clampi(
-		timer_pos.y - note_window.size.y - note_window_gap,
+		timer_pos.y - popup_window.size.y - note_window_gap,
 		usable_rect.position.y,
-		usable_rect.end.y - note_window.size.y
+		usable_rect.end.y - popup_window.size.y
 	)
 
-	note_window.position = Vector2i(clamped_x, clamped_y)
+	popup_window.position = Vector2i(clamped_x, clamped_y)
 
 
 func _position_tip_window() -> void:
@@ -1422,6 +1491,9 @@ func _reposition_popup_windows() -> void:
 
 	if note_window.visible:
 		_position_note_window()
+
+	if translate_window.visible:
+		_position_translate_window()
 
 	if tip_window.visible:
 		_position_tip_window()

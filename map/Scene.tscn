@@ -73,6 +73,18 @@ texture_margin_right = 6.0
 texture_margin_bottom = 6.0
 region_rect = Rect2(0, 0, 84, 100)
 
+[sub_resource type="StyleBoxTexture" id="StyleBoxTexture_translate"]
+content_margin_left = 8.0
+content_margin_top = 58.0
+content_margin_right = 8.0
+content_margin_bottom = 8.0
+texture = ExtResource("9_note_frame")
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+region_rect = Rect2(0, 0, 84, 100)
+
 [node name="Scene" type="Node2D" unique_id=842160943]
 script = ExtResource("1_66br4")
 
@@ -207,6 +219,59 @@ offset_right = -4.0
 offset_bottom = 24.0
 grow_horizontal = 0
 tooltip_text = "Close note"
+focus_mode = 0
+mouse_default_cursor_shape = 2
+texture_normal = ExtResource("7_close")
+ignore_texture_size = true
+stretch_mode = 3
+
+[node name="Window_translate" type="Window" parent="." unique_id=1739204551]
+transparent_bg = true
+oversampling_override = 1.0
+size = Vector2i(300, 240)
+visible = false
+borderless = true
+always_on_top = true
+transparent = true
+script = ExtResource("8_popup")
+
+[node name="Window_translate" type="Sprite2D" parent="Window_translate" unique_id=1739204552]
+self_modulate = Color(1, 1, 1, 0)
+region_enabled = true
+region_rect = Rect2(0, 0, 300, 100)
+
+[node name="Result" type="RichTextLabel" parent="Window_translate/Window_translate" unique_id=1739204553]
+offset_right = 300.0
+offset_bottom = 240.0
+theme = ExtResource("5_eort7")
+theme_override_colors/default_color = Color(0.63529414, 0.42745098, 0.21960784, 1)
+theme_override_font_sizes/normal_font_size = 16
+theme_override_styles/normal = SubResource("StyleBoxTexture_translate")
+theme_override_styles/focus = SubResource("StyleBoxTexture_translate")
+bbcode_enabled = true
+selection_enabled = true
+
+[node name="LineEdit" type="LineEdit" parent="Window_translate/Window_translate" unique_id=1739204554]
+offset_left = 8.0
+offset_top = 28.0
+offset_right = 292.0
+offset_bottom = 52.0
+theme = ExtResource("5_eort7")
+placeholder_text = "word + Enter"
+max_length = 60
+context_menu_enabled = false
+
+[node name="Button_close" type="TextureButton" parent="Window_translate" unique_id=1739204555]
+z_index = 10
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -24.0
+offset_top = 4.0
+offset_right = -4.0
+offset_bottom = 24.0
+grow_horizontal = 0
+tooltip_text = "Close translate"
 focus_mode = 0
 mouse_default_cursor_shape = 2
 texture_normal = ExtResource("7_close")
