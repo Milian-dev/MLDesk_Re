@@ -37,6 +37,8 @@ var active_animation_config: Dictionary = {}
 var active_face_anchor: Node2D
 
 var pet_scale := 2.0
+var text_size := 16.0
+var last_translate_query := ""
 var window_scale := 1.0
 var clock_size := 1.5
 var startup_enabled := false
@@ -120,6 +122,7 @@ var setting_window_open_time := 0.0
 @onready var button_translate: Button = $Window_setting/Control/Window/Button_translate
 @onready var button_setting: Button = $Window_setting/Control/Window/Button_setting
 @onready var slider_pet_size: HSlider = $Window_setting/Control/Window_setting/HSlider_pet_size
+@onready var slider_text_size: HSlider = $Window_setting/Control/Window_setting/HSlider_text_size
 @onready var checkbox_startup: CheckBox = $Window_setting/Control/Window_setting/CheckBox_startup
 @onready var button_timer_ok: Button = $Window_setting/Control/Window_time_setup/Button_timer_ok
 @onready var button_timer_cancel: Button = $Window_setting/Control/Window_time_setup/Button_timer_cancel
@@ -134,6 +137,7 @@ func _ready() -> void:
 	_setup_tips()
 	_load_config()
 	_apply_scale()
+	_apply_text_size()
 	_restore_saved_pet_position()
 	_setup_system_tray()
 	_connect_signals()
@@ -158,6 +162,7 @@ func _load_user_config() -> void:
 	window_scale = user_config.number(settings, "window_scale", window_scale, 0.1)
 	clock_size = user_config.number(settings, "clock_size", clock_size, 0.1)
 	startup_enabled = user_config.boolean(settings, "startup_enabled", startup_enabled)
+	text_size = user_config.number(settings, "text_size", text_size, slider_text_size.min_value, slider_text_size.max_value)
 	tilt_deadzone = user_config.number(settings, "tilt_deadzone", tilt_deadzone, 0.0)
 	tilt_fast_threshold = user_config.number(settings, "tilt_fast_threshold", tilt_fast_threshold, tilt_deadzone)
 	# Status frames are supplied by the sprite sheet, so configured bounds must fit it.
@@ -299,6 +304,8 @@ func _setup_setting_window() -> void:
 	tip_input.editable = false
 	_apply_window_scale()
 	slider_pet_size.value = pet_scale
+	slider_text_size.value = text_size
+	_apply_text_size()
 	checkbox_startup.button_pressed = startup_enabled
 	hand_sprite.hide()
 	clock_sprite.hide()
@@ -319,8 +326,8 @@ func _setup_notebook() -> void:
 		var config_file = FileAccess.open(CONFIG_PATH, FileAccess.WRITE)
 		if config_file != null:
 			config_file.store_string(
-				"pet_scale=%s\nstartup_enabled=%s\npet_position_x=%s\npet_position_y=%s\n"
-				% [str(pet_scale), str(startup_enabled), str(get_window().position.x), str(get_window().position.y)]
+				"pet_scale=%s\ntext_size=%s\nstartup_enabled=%s\npet_position_x=%s\npet_position_y=%s\n"
+				% [str(pet_scale), str(text_size), str(startup_enabled), str(get_window().position.x), str(get_window().position.y)]
 			)
 
 	note_save_timer = Timer.new()
@@ -364,7 +371,10 @@ func _load_config() -> void:
 		if parts.size() != 2:
 			continue
 
-		if parts[0] == "pet_scale" and parts[1].is_valid_float():
+		if parts[0] == "text_size" and parts[1].is_valid_float():
+			text_size = clampf(float(parts[1]), slider_text_size.min_value, slider_text_size.max_value)
+			slider_text_size.value = text_size
+		elif parts[0] == "pet_scale" and parts[1].is_valid_float():
 			pet_scale = clampf(float(parts[1]), slider_pet_size.min_value, slider_pet_size.max_value)
 			slider_pet_size.value = pet_scale
 		elif parts[0] == "startup_enabled":
@@ -389,8 +399,8 @@ func _save_config() -> void:
 	if file != null:
 		var window = get_window()
 		file.store_string(
-			"pet_scale=%s\nstartup_enabled=%s\npet_position_x=%s\npet_position_y=%s\n"
-			% [str(pet_scale), str(startup_enabled), str(window.position.x), str(window.position.y)]
+			"pet_scale=%s\ntext_size=%s\nstartup_enabled=%s\npet_position_x=%s\npet_position_y=%s\n"
+			% [str(pet_scale), str(text_size), str(startup_enabled), str(window.position.x), str(window.position.y)]
 		)
 
 
@@ -418,6 +428,28 @@ func _clamp_pet_position(position: Vector2i) -> Vector2i:
 		clampi(position.x, usable_rect.position.x, max_x),
 		clampi(position.y, usable_rect.position.y, max_y)
 	)
+
+
+func _apply_text_size() -> void:
+	var size := int(text_size)
+	tip_input.add_theme_font_size_override("font_size", size)
+	note_input.add_theme_font_size_override("font_size", size)
+	translate_input.add_theme_font_size_override("font_size", size)
+	translate_result.add_theme_font_size_override("normal_font_size", size)
+	# Keep the result text just below the search bar, whatever its height.
+	translate_input.size.y = 0.0
+	var result_style := translate_result.get_theme_stylebox("normal").duplicate() as StyleBox
+	result_style.content_margin_top = translate_input.position.y + translate_input.get_combined_minimum_size().y + 6.0
+	translate_result.add_theme_stylebox_override("normal", result_style)
+	translate_result.add_theme_stylebox_override("focus", result_style)
+	if not last_translate_query.is_empty():
+		translate_result.text = word_lookup.format_entry(last_translate_query, size + 6)
+
+
+func _on_slider_text_size_value_changed(value: float) -> void:
+	text_size = value
+	_apply_text_size()
+	_save_config()
 
 
 func _on_slider_pet_size_value_changed(value: float) -> void:
@@ -507,6 +539,8 @@ func _connect_signals() -> void:
 		note_input.text_changed.connect(_on_note_input_text_changed)
 	if not button_setting.pressed.is_connected(_on_button_setting_pressed):
 		button_setting.pressed.connect(_on_button_setting_pressed)
+	if not slider_text_size.value_changed.is_connected(_on_slider_text_size_value_changed):
+		slider_text_size.value_changed.connect(_on_slider_text_size_value_changed)
 	if not slider_pet_size.value_changed.is_connected(_on_slider_pet_size_value_changed):
 		slider_pet_size.value_changed.connect(_on_slider_pet_size_value_changed)
 	if not checkbox_startup.toggled.is_connected(_on_checkbox_startup_toggled):
@@ -984,7 +1018,8 @@ func _on_button_translate_pressed() -> void:
 
 
 func _on_translate_submitted(text: String) -> void:
-	translate_result.text = word_lookup.format_entry(text)
+	last_translate_query = text
+	translate_result.text = word_lookup.format_entry(text, int(text_size) + 6)
 	translate_result.scroll_to_line(0)
 	translate_input.select_all()
 

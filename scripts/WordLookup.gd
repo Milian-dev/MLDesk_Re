@@ -56,14 +56,14 @@ func lookup(query: String) -> PackedStringArray:
 
 
 # BBCode text for a RichTextLabel.
-func format_entry(query: String) -> String:
+func format_entry(query: String, headword_size: int = 22) -> String:
 	var fields := lookup(query)
 	if fields.is_empty():
 		if normalize(query).is_empty():
 			return ""
 		return "[color=%s]No entry for \"%s\".[/color]" % [DIM_COLOR, _esc(query.strip_edges())]
 
-	var text := "[color=%s][font_size=22]%s[/font_size][/color]" % [ACCENT_COLOR, _esc(fields[0])]
+	var text := "[color=%s][font_size=%d]%s[/font_size][/color]" % [ACCENT_COLOR, headword_size, _esc(fields[0])]
 	if not fields[1].is_empty():
 		text += "  [color=%s]/%s/[/color]" % [DIM_COLOR, _esc(fields[1])]
 	text += "\n\n" + _esc(fields[3].replace("\\n", "\n").strip_edges())
