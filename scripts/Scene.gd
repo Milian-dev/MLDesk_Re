@@ -27,6 +27,7 @@ var stat_low_threshold := 2
 var stat_decay_interval := 3600.0
 var note_window_gap := 0
 var popup_snap_distance := 16
+var tip_window_offset := 90
 var base_pet_window_size := Vector2i(100, 100)
 var base_timer_window_size := Vector2i(300, 80)
 var base_note_window_size := Vector2i(300, 200)
@@ -193,6 +194,7 @@ func _load_user_config() -> void:
 	health = int(user_config.number(settings, "initial_health", health, stat_min, stat_max))
 	note_window_gap = int(user_config.number(settings, "note_window_gap", note_window_gap))
 	popup_snap_distance = int(user_config.number(settings, "popup_snap_distance", popup_snap_distance, 0.0))
+	tip_window_offset = int(user_config.number(settings, "tip_window_offset", tip_window_offset))
 	base_pet_window_size = user_config.size_value(settings, "pet_window_size", base_pet_window_size)
 	base_timer_window_size = user_config.size_value(settings, "timer_window_size", base_timer_window_size)
 	base_note_window_size = user_config.size_value(settings, "note_window_size", base_note_window_size)
@@ -1757,7 +1759,20 @@ func _position_translate_window() -> void:
 
 
 func _position_tip_window() -> void:
-	_place_popup(tip_window)
+	tip_window.position = _find_tip_position(tip_window.size, _get_pet_screen_rect(), _get_usable_screen_rect(), note_window_gap, tip_window_offset)
+
+
+# The tip is the pet "speaking", so it always sits centred above the pet, moved down by
+# `lower_by` pixels. Near the top of the screen it stays on screen and covers part of the
+# pet rather than moving elsewhere.
+func _find_tip_position(tip_size: Vector2i, pet_rect: Rect2i, screen: Rect2i, gap: int, lower_by: int = 0) -> Vector2i:
+	var above := Rect2i(
+		pet_rect.position.x + (pet_rect.size.x - tip_size.x) / 2,
+		pet_rect.position.y - tip_size.y - gap + lower_by,
+		tip_size.x,
+		tip_size.y
+	)
+	return _clamp_rect_to_screen(above, screen).position
 
 
 # Places a popup next to the newest open popup (or the pet when none fits),

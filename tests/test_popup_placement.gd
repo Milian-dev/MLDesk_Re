@@ -42,6 +42,7 @@ func _initialize() -> void:
 	_check_no_overlaps(screen)
 	_check_snapping()
 	_check_scaling_keeps_snaps(screen)
+	_check_tip_position(screen)
 	scene.free()
 	print("Popup placement: %d checks, %d failures" % [checks, failures])
 	quit(1 if failures > 0 else 0)
@@ -125,6 +126,21 @@ func _check_scaling_keeps_snaps(screen: Rect2i) -> void:
 	var touching: Array[Rect2i] = [Rect2i(0, 0, 100, 100), Rect2i(100, 0, 50, 50), Rect2i(160, 0, 50, 50)]
 	var groups: Array = scene._group_touching_rects(touching, 0)
 	_check(groups.size() == 2 and groups[0].size() == 2, "only pop-ups whose edges touch are grouped")
+
+
+func _check_tip_position(screen: Rect2i) -> void:
+	var tip := Vector2i(300, 200)
+	_check(scene._find_tip_position(tip, Rect2i(800, 600, 100, 150), screen, 0) == Vector2i(700, 400), "tip sits centred right above the pet")
+	_check(scene._find_tip_position(tip, Rect2i(800, 600, 100, 150), screen, 6) == Vector2i(700, 394), "tip keeps the configured gap above the pet")
+	_check(scene._find_tip_position(tip, Rect2i(800, 600, 100, 150), screen, 0, 90) == Vector2i(700, 490), "tip offset moves the tip 90px lower, over the pet")
+	_check(scene._find_tip_position(tip, Rect2i(800, 100, 100, 150), screen, 0, 90) == Vector2i(700, 0), "tip offset still keeps the tip on screen near the top")
+	_check(scene.tip_window_offset == 90, "the default tip offset is 90px")
+	# Only 100px above the pet: the tip stays at the top of the screen and covers the pet's top.
+	var near_top: Vector2i = scene._find_tip_position(tip, Rect2i(800, 100, 100, 150), screen, 0)
+	_check(near_top == Vector2i(700, 0), "no room above: tip stays above, at the screen top, covering part of the pet")
+	_check(scene._find_tip_position(tip, Rect2i(800, 0, 100, 150), screen, 0) == Vector2i(700, 0), "pet at the very top: tip still never moves below or beside it")
+	_check(scene._find_tip_position(tip, Rect2i(10, 600, 100, 150), screen, 0) == Vector2i(0, 400), "near the left edge: tip slides to stay on screen, still above the pet")
+	_check(scene._find_tip_position(tip, Rect2i(1850, 600, 70, 150), screen, 0) == Vector2i(1620, 400), "near the right edge: tip slides to stay on screen, still above the pet")
 
 
 func _snap(rect: Rect2i, others: Array[Rect2i]) -> Vector2i:

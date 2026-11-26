@@ -16,6 +16,7 @@
 		"initial_health": 3,
 		"note_window_gap": 0,
 		"popup_snap_distance": 16,
+		"tip_window_offset": 90,
 		"timer_window_size": [300, 80],
 		"note_window_size": [300, 200],
 		"pet_window_size": [100, 100],
