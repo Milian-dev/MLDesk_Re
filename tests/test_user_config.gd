@@ -34,6 +34,9 @@ class SmokeScene:
 		pass
 	func _is_mouse_on_pet() -> bool:
 		return mouse_on_pet
+	# Press/release are simulated with events here, so the button counts as held until the release event.
+	func _is_left_button_held() -> bool:
+		return is_dragging
 	func _show_setting_window_at_mouse() -> void:
 		right_click_count += 1
 	func _show_random_tip() -> void:

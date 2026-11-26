@@ -35,6 +35,12 @@ class PopupScene:
 		pass
 	func _position_timer_window() -> void:
 		timer_window.position = Vector2i(40, 40)
+	var fake_mouse := Vector2i.ZERO
+	var fake_left_held := false
+	func _get_mouse_screen_position() -> Vector2i:
+		return fake_mouse
+	func _is_left_button_held() -> bool:
+		return fake_left_held
 
 var checks := 0
 var failures := 0
@@ -58,6 +64,7 @@ func _run() -> void:
 	_test_timer_reopen_and_alarm(scene)
 	await _test_layout_and_wrapping(scene)
 	await _test_ui_size(scene)
+	_test_drag_without_mouse_events(scene)
 	scene.queue_free()
 	await process_frame
 	print("Popup UI: %d checks, %d failures" % [checks, failures])
@@ -113,6 +120,24 @@ func _close_button_fits(window: Window) -> bool:
 	var close_button: TextureButton = window.get_node("Button_close")
 	var bounds := Rect2(close_button.position, close_button.size * close_button.scale)
 	return bounds.position.x >= 0.0 and bounds.position.y >= 0.0 and bounds.end.x <= window.size.x and bounds.end.y <= window.size.y
+
+
+# When a pop-up covers part of the pet, mouse events go to the pop-up, so the pet's drag
+# must keep following the cursor and notice the release from polling alone.
+func _test_drag_without_mouse_events(scene) -> void:
+	scene.fake_mouse = Vector2i(100, 100)
+	scene.fake_left_held = true
+	scene._start_drag()
+	_check(scene.is_dragging, "pressing on the pet starts a drag")
+	for i in 5:
+		scene.fake_mouse += Vector2i(20, 0)
+		scene._update_drag(0.016)
+	_check(scene.is_dragging, "drag continues with no mouse events reaching the pet")
+	_check(scene.last_mouse_global == Vector2(200, 100), "drag tracks the polled cursor position")
+	_check(scene.drag_velocity_x > scene.tilt_deadzone, "polled movement produces a rightward drag speed for tilting")
+	scene.fake_left_held = false
+	scene._update_drag(0.016)
+	_check(not scene.is_dragging, "releasing the button ends the drag even if the release event went elsewhere")
 
 
 func _test_ui_size(scene) -> void:

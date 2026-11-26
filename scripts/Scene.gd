@@ -642,7 +642,8 @@ func UPDATE():
 	pass
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	_update_drag(delta)
 	# Apply face overrides after AnimationPlayer has evaluated its authored tracks.
 	_update_face.call_deferred()
 	_update_hover_state()
@@ -680,25 +681,7 @@ func _input(event) -> void:
 		_update_hover_state()
 
 		if is_dragging:
-			var mouse_global = Vector2(DisplayServer.mouse_get_position())
-			var new_pos = mouse_global - drag_offset
-			var previous_pos = Vector2(DisplayServer.window_get_position())
-			DisplayServer.window_set_position(Vector2i(new_pos))
-			var pet_delta = new_pos - previous_pos
-
-			if timer_window.visible:
-				timer_window.position += Vector2i(pet_delta)
-			if note_window.visible:
-				note_window.position += Vector2i(pet_delta)
-			if translate_window.visible:
-				translate_window.position += Vector2i(pet_delta)
-			if tip_window.visible:
-				tip_window.position += Vector2i(pet_delta)
-
-			drag_velocity_x = event.velocity.x
-			_update_drag_tilt()
-
-			last_mouse_global = mouse_global
+			_move_drag_to_mouse()
 
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
@@ -1743,6 +1726,45 @@ func _start_drag() -> void:
 
 	_refresh_interactible()
 	drag_offset = Vector2(DisplayServer.mouse_get_position()) - Vector2(DisplayServer.window_get_position())
+
+# Drags follow the real cursor every frame instead of waiting for mouse events, which
+# go to whichever window is under the cursor (e.g. a pop-up covering part of the pet).
+func _update_drag(delta: float) -> void:
+	if not is_dragging:
+		return
+	if not _is_left_button_held():
+		_stop_drag()
+		return
+
+	_move_drag_to_mouse()
+	var mouse_global := Vector2(_get_mouse_screen_position())
+	if delta > 0.0:
+		var frame_velocity_x := (mouse_global.x - last_mouse_global.x) / delta
+		# Smooth over roughly 0.1s so a single jittery frame does not flip the tilt.
+		drag_velocity_x = lerpf(drag_velocity_x, frame_velocity_x, clampf(delta * 10.0, 0.0, 1.0))
+	last_mouse_global = mouse_global
+	_update_drag_tilt()
+
+
+func _move_drag_to_mouse() -> void:
+	var new_pos := Vector2i(Vector2(_get_mouse_screen_position()) - drag_offset)
+	var previous_pos := DisplayServer.window_get_position()
+	if new_pos == previous_pos:
+		return
+	DisplayServer.window_set_position(new_pos)
+	var pet_delta := new_pos - previous_pos
+	for popup_window in [timer_window, note_window, translate_window, tip_window]:
+		if popup_window.visible:
+			popup_window.position += pet_delta
+
+
+func _get_mouse_screen_position() -> Vector2i:
+	return DisplayServer.mouse_get_position()
+
+
+func _is_left_button_held() -> bool:
+	return (DisplayServer.mouse_get_button_state() & MOUSE_BUTTON_MASK_LEFT) != 0
+
 
 func _stop_drag() -> void:
 	is_dragging = false
