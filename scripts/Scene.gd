@@ -3,6 +3,7 @@ extends Node2D
 const UserConfig = preload("res://scripts/UserConfig.gd")
 const NOTEBOOK_DIR := "user://data"
 const NOTEBOOK_PATH := "user://data/notebook.txt"
+const WORDS_PATH := "user://data/words.txt"
 const CONFIG_PATH := "user://data/config.txt"
 const TIPS_PATH := "res://data/tips.txt"
 const STARTUP_ENTRY_NAME := "MLDeskPetStartup.cmd"
@@ -54,6 +55,8 @@ var saved_pet_position := Vector2i.ZERO
 var note_remembered_open := false
 var translate_remembered_open := false
 var popup_offsets: Dictionary = {}
+# Words looked up in the translation window are listed here, one per line.
+var words_path := WORDS_PATH
 
 var drag_offset = Vector2()
 var last_mouse_mask := PackedVector2Array()
@@ -1260,7 +1263,35 @@ func _on_translate_submitted(text: String) -> void:
 	translate_result.text = word_lookup.format_entry(text, int(text_size) + 6)
 	translate_result.scroll_to_line(0)
 	translate_input.select_all()
+	_record_searched_word(text)
 	_save_config()
+
+
+# Adds a looked-up word to the word list. Only words the dictionary knows are kept
+# (no typos), as the dictionary spells them, and each word only once.
+func _record_searched_word(query: String) -> void:
+	var fields := word_lookup.lookup(query)
+	if fields.is_empty():
+		return
+	var word := fields[0].strip_edges()
+	if word.is_empty():
+		return
+
+	var existing := ""
+	if FileAccess.file_exists(words_path):
+		existing = FileAccess.get_file_as_string(words_path)
+		for line in existing.split("\n"):
+			if line.strip_edges().to_lower() == word.to_lower():
+				return
+
+	DirAccess.make_dir_recursive_absolute(words_path.get_base_dir())
+	var file := FileAccess.open(words_path, FileAccess.READ_WRITE if FileAccess.file_exists(words_path) else FileAccess.WRITE)
+	if file == null:
+		return
+	file.seek_end()
+	if not existing.is_empty() and not existing.ends_with("\n"):
+		file.store_string("\n")
+	file.store_string(word + "\n")
 
 
 func _hide_translate_window() -> void:

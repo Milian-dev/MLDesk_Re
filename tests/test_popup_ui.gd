@@ -75,6 +75,7 @@ func _run() -> void:
 	await _test_layout_and_wrapping(scene)
 	await _test_ui_size(scene)
 	_test_drag_without_mouse_events(scene)
+	_test_word_list(scene)
 	_test_config_round_trip(scene)
 	_test_remembered_popups(scene)
 	scene.queue_free()
@@ -133,6 +134,28 @@ func _close_button_fits(window: Window) -> bool:
 	var close_button: TextureButton = window.get_node("Button_close")
 	var bounds := Rect2(close_button.position, close_button.size * close_button.scale)
 	return bounds.position.x >= 0.0 and bounds.position.y >= 0.0 and bounds.end.x <= window.size.x and bounds.end.y <= window.size.y
+
+
+# Uses its own file so the user's real word list is never touched.
+func _test_word_list(scene) -> void:
+	var path := "user://tests/words_test.txt"
+	DirAccess.make_dir_recursive_absolute("user://tests")
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(path)
+	scene.words_path = path
+	scene._on_translate_submitted("Apple ")
+	_check(FileAccess.get_file_as_string(path) == "apple\n", "a searched word is recorded on its own line, as the dictionary spells it")
+	scene._on_translate_submitted("apple")
+	scene._on_translate_submitted("zzqxv")
+	_check(FileAccess.get_file_as_string(path) == "apple\n", "repeated searches and words the dictionary does not know are not recorded")
+	scene._on_translate_submitted("banana")
+	_check(FileAccess.get_file_as_string(path) == "apple\nbanana\n", "new words are added to the end of the list")
+	var content := FileAccess.get_file_as_string(path)
+	_check(not content.contains("/") and not content.contains("["), "only the word is recorded, not its translation or phonetics")
+	DirAccess.remove_absolute(path)
+	DirAccess.remove_absolute("user://tests")
+	scene.words_path = scene.WORDS_PATH
+	scene.last_translate_query = ""
 
 
 func _test_config_round_trip(scene) -> void:
