@@ -42,6 +42,13 @@ class PopupScene:
 	func _is_left_button_held() -> bool:
 		return fake_left_held
 
+# Starts up from a prepared config instead of the user's file.
+class StartupScene:
+	extends PopupScene
+	static var startup_config := ""
+	func _load_config() -> void:
+		_apply_config_text(startup_config)
+
 var checks := 0
 var failures := 0
 
@@ -65,8 +72,11 @@ func _run() -> void:
 	await _test_layout_and_wrapping(scene)
 	await _test_ui_size(scene)
 	_test_drag_without_mouse_events(scene)
+	_test_config_round_trip(scene)
+	_test_remembered_popups(scene)
 	scene.queue_free()
 	await process_frame
+	await _test_startup_restore()
 	print("Popup UI: %d checks, %d failures" % [checks, failures])
 	quit(0 if failures == 0 else 1)
 
@@ -120,6 +130,96 @@ func _close_button_fits(window: Window) -> bool:
 	var close_button: TextureButton = window.get_node("Button_close")
 	var bounds := Rect2(close_button.position, close_button.size * close_button.scale)
 	return bounds.position.x >= 0.0 and bounds.position.y >= 0.0 and bounds.end.x <= window.size.x and bounds.end.y <= window.size.y
+
+
+func _test_config_round_trip(scene) -> void:
+	scene.pet_scale = 3.5
+	scene.text_size = 22.0
+	scene.ui_size = 1.25
+	scene.note_remembered_open = true
+	scene.translate_remembered_open = true
+	scene.last_translate_query = "a=b \"quoted\" \\ back"
+	scene.timer_end_time = 1234567.5
+	scene.popup_offsets = {"timer": Vector2i(-300, 10), "note": Vector2i(260, -40), "translate": Vector2i(5, 6)}
+	var text: String = scene._config_text()
+	scene.pet_scale = 1.0
+	scene.text_size = 12.0
+	scene.ui_size = 1.0
+	scene.note_remembered_open = false
+	scene.translate_remembered_open = false
+	scene.last_translate_query = ""
+	scene.timer_end_time = 0.0
+	scene.popup_offsets = {}
+	scene._apply_config_text(text)
+	_check(scene.pet_scale == 3.5 and scene.text_size == 22.0 and scene.ui_size == 1.25, "pet, text and UI size survive a save and load")
+	_check(scene.note_remembered_open and scene.translate_remembered_open, "open pop-ups survive a save and load")
+	_check(scene.last_translate_query == "a=b \"quoted\" \\ back", "translation query survives a save and load, special characters included")
+	_check(scene.timer_end_time == 1234567.5, "running timer end time survives a save and load")
+	_check(scene.popup_offsets.get("timer") == Vector2i(-300, 10) and scene.popup_offsets.get("note") == Vector2i(260, -40) and scene.popup_offsets.get("translate") == Vector2i(5, 6), "pop-up positions relative to the pet survive a save and load")
+	scene._apply_config_text("pet_scale=2\ntext_size=16\n")
+	_check(scene.popup_offsets.size() == 3 and scene.note_remembered_open, "an older config without pop-up lines keeps the current state")
+	scene.note_remembered_open = false
+	scene.translate_remembered_open = false
+	scene.timer_end_time = 0.0
+	scene.popup_offsets = {}
+
+
+func _test_remembered_popups(scene) -> void:
+	for window in [scene.timer_window, scene.note_window, scene.translate_window]:
+		window.hide()
+	scene._on_button_note_pressed()
+	_check(scene.note_window.visible and scene.note_remembered_open, "opening the note remembers it as open")
+	scene.note_window.position = root.position + Vector2i(123, 45)
+	scene._remember_popup_offsets()
+	_check(scene.popup_offsets.get("note") == Vector2i(123, 45), "note position is remembered relative to the pet")
+	scene._on_button_translate_pressed()
+	scene._hide_translate_window()
+	_check(not scene.translate_remembered_open, "closing the translation window remembers it as closed")
+	scene._hide_to_tray()
+	_check(not scene.note_window.visible and scene.note_remembered_open, "hiding to the tray keeps the note remembered as open")
+	scene._show_from_tray()
+	_check(scene.note_window.visible and not scene.translate_window.visible, "showing from the tray reopens only the pop-ups the user left open")
+	var expected_note: Vector2i = scene._clamp_rect_to_screen(Rect2i(root.position + Vector2i(123, 45), scene.note_window.size), DisplayServer.screen_get_usable_rect()).position
+	_check(scene.note_window.position == expected_note, "reopened note returns to its spot next to the pet")
+	scene._hide_note_window()
+	_check(not scene.note_remembered_open, "closing the note remembers it as closed")
+
+
+func _test_startup_restore() -> void:
+	var notebook_text := ""
+	if FileAccess.file_exists("user://data/notebook.txt"):
+		notebook_text = FileAccess.get_file_as_string("user://data/notebook.txt")
+	var future := Time.get_unix_time_from_system() + 600.0
+	StartupScene.startup_config = "\n".join([
+		"ui_size=1.5", "text_size=20", "note_open=true", "translate_open=true",
+		"translate_query=apple", "timer_end_time=%s" % str(future),
+		"note_offset_x=150", "note_offset_y=0",
+	])
+	var scene = load("res://map/Scene.tscn").instantiate()
+	scene.set_script(StartupScene)
+	root.add_child(scene)
+	for i in 4:
+		await process_frame
+	scene.set_process(false)
+	_check(scene.note_input.text == notebook_text, "the saved note is loaded at startup, so quitting cannot overwrite it with an empty note")
+	_check(scene.note_window.size == Vector2i(450, 300) and scene.translate_window.size == Vector2i(450, 360), "the saved UI size is applied at startup")
+	_check(scene.note_window.visible and scene.translate_window.visible, "pop-ups left open are reopened at startup")
+	_check(scene.translate_input.text == "apple" and scene.translate_result.text.contains("apple"), "the last translation is shown again at startup")
+	_check(scene.timer_window.visible and scene.timer_panel.visible and scene.timer_seconds_remaining > 590, "a still-running timer resumes its countdown at startup")
+	scene.queue_free()
+	await process_frame
+
+	StartupScene.startup_config = "timer_end_time=%s" % str(Time.get_unix_time_from_system() - 60.0)
+	scene = load("res://map/Scene.tscn").instantiate()
+	scene.set_script(StartupScene)
+	root.add_child(scene)
+	for i in 4:
+		await process_frame
+	scene.set_process(false)
+	_check(not scene.timer_window.visible and scene.timer_end_time == 0.0, "a timer that ran out while the app was closed is not reopened")
+	_check(not scene.note_window.visible and not scene.translate_window.visible, "pop-ups that were closed stay closed")
+	scene.queue_free()
+	await process_frame
 
 
 # When a pop-up covers part of the pet, mouse events go to the pop-up, so the pet's drag

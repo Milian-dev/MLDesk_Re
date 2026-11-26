@@ -8,6 +8,7 @@ const TIPS_PATH := "res://data/tips.txt"
 const STARTUP_ENTRY_NAME := "MLDeskPetStartup.cmd"
 const TRAY_MENU_ID_TOGGLE_VISIBILITY := 1
 const TRAY_MENU_ID_QUIT := 2
+const POPUP_KEYS := ["timer", "note", "translate"]
 
 
 # These defaults also keep the pet usable when a config entry is missing or invalid.
@@ -46,6 +47,11 @@ var clock_size := 1.5
 var startup_enabled := false
 var has_saved_pet_position := false
 var saved_pet_position := Vector2i.ZERO
+# Pop-ups the user left open (hiding to the tray or quitting does not change these),
+# and each pop-up's last position relative to the pet window, keyed by POPUP_KEYS.
+var note_remembered_open := false
+var translate_remembered_open := false
+var popup_offsets: Dictionary = {}
 
 var drag_offset = Vector2()
 var last_mouse_mask := PackedVector2Array()
@@ -141,7 +147,11 @@ func _ready() -> void:
 	_setup_notebook()
 	_setup_tips()
 	_load_config()
+	# Load the saved note now, so saving on exit can never replace it with an empty editor.
+	_load_note_text()
+	translate_input.text = last_translate_query
 	_apply_scale()
+	_apply_popup_scale()
 	_apply_text_size()
 	_restore_saved_pet_position()
 	_setup_system_tray()
@@ -150,6 +160,7 @@ func _ready() -> void:
 
 	await get_tree().process_frame
 	_update_mouse_mask()
+	_restore_popups(true)
 
 	var now = Time.get_unix_time_from_system()
 	last_mouse_move_time = now
@@ -332,10 +343,7 @@ func _setup_notebook() -> void:
 	if not FileAccess.file_exists(CONFIG_PATH):
 		var config_file = FileAccess.open(CONFIG_PATH, FileAccess.WRITE)
 		if config_file != null:
-			config_file.store_string(
-				"pet_scale=%s\ntext_size=%s\nui_size=%s\nstartup_enabled=%s\npet_position_x=%s\npet_position_y=%s\n"
-				% [str(pet_scale), str(text_size), str(ui_size), str(startup_enabled), str(get_window().position.x), str(get_window().position.y)]
-			)
+			config_file.store_string(_config_text())
 
 	note_save_timer = Timer.new()
 	note_save_timer.one_shot = true
@@ -364,13 +372,19 @@ func _load_config() -> void:
 	if file == null:
 		return
 
+	_apply_config_text(file.get_as_text())
+	_apply_startup_setting()
+
+
+func _apply_config_text(text: String) -> void:
 	var loaded_position_x = 0
 	var loaded_position_y = 0
 	var loaded_position_x_valid = false
 	var loaded_position_y_valid = false
+	var loaded_offsets: Dictionary = {}
 
-	while not file.eof_reached():
-		var line = file.get_line().strip_edges()
+	for raw_line in text.split("\n"):
+		var line = raw_line.strip_edges()
 		if line.is_empty():
 			continue
 
@@ -396,22 +410,76 @@ func _load_config() -> void:
 		elif parts[0] == "pet_position_y" and parts[1].is_valid_int():
 			loaded_position_y = int(parts[1])
 			loaded_position_y_valid = true
+		elif parts[0] == "note_open":
+			note_remembered_open = parts[1].to_lower() == "true"
+		elif parts[0] == "translate_open":
+			translate_remembered_open = parts[1].to_lower() == "true"
+		elif parts[0] == "translate_query":
+			last_translate_query = parts[1].c_unescape()
+		elif parts[0] == "timer_end_time" and parts[1].is_valid_float():
+			timer_end_time = float(parts[1])
+		elif parts[0].ends_with("_offset_x") or parts[0].ends_with("_offset_y"):
+			var key := parts[0].trim_suffix("_offset_x").trim_suffix("_offset_y")
+			if key in POPUP_KEYS and parts[1].is_valid_int():
+				loaded_offsets[parts[0]] = int(parts[1])
 
 	if loaded_position_x_valid and loaded_position_y_valid:
 		has_saved_pet_position = true
 		saved_pet_position = Vector2i(loaded_position_x, loaded_position_y)
 
-	_apply_startup_setting()
+	for key in POPUP_KEYS:
+		if loaded_offsets.has(key + "_offset_x") and loaded_offsets.has(key + "_offset_y"):
+			popup_offsets[key] = Vector2i(loaded_offsets[key + "_offset_x"], loaded_offsets[key + "_offset_y"])
 
 
 func _save_config() -> void:
+	_remember_popup_offsets()
 	var file = FileAccess.open(CONFIG_PATH, FileAccess.WRITE)
 	if file != null:
-		var window = get_window()
-		file.store_string(
-			"pet_scale=%s\ntext_size=%s\nui_size=%s\nstartup_enabled=%s\npet_position_x=%s\npet_position_y=%s\n"
-			% [str(pet_scale), str(text_size), str(ui_size), str(startup_enabled), str(window.position.x), str(window.position.y)]
-		)
+		file.store_string(_config_text())
+
+
+func _config_text() -> String:
+	var window = get_window()
+	var lines := PackedStringArray([
+		"pet_scale=%s" % str(pet_scale),
+		"text_size=%s" % str(text_size),
+		"ui_size=%s" % str(ui_size),
+		"startup_enabled=%s" % str(startup_enabled),
+		"pet_position_x=%s" % str(window.position.x),
+		"pet_position_y=%s" % str(window.position.y),
+		"note_open=%s" % str(note_remembered_open),
+		"translate_open=%s" % str(translate_remembered_open),
+		"translate_query=%s" % last_translate_query.c_escape(),
+		"timer_end_time=%s" % str(timer_end_time),
+	])
+	for key in POPUP_KEYS:
+		if popup_offsets.has(key):
+			var offset: Vector2i = popup_offsets[key]
+			lines.append("%s_offset_x=%s" % [key, str(offset.x)])
+			lines.append("%s_offset_y=%s" % [key, str(offset.y)])
+	return "\n".join(lines) + "\n"
+
+
+func _get_popup_window(key: String) -> Window:
+	match key:
+		"timer":
+			return timer_window
+		"note":
+			return note_window
+		"translate":
+			return translate_window
+	return null
+
+
+# Pop-ups follow the pet, so their placement is kept relative to the pet window.
+func _remember_popup_offsets() -> void:
+	if not get_window().visible:
+		return
+	for key in POPUP_KEYS:
+		var popup_window := _get_popup_window(key)
+		if popup_window != null and popup_window.visible:
+			popup_offsets[key] = popup_window.position - get_window().position
 
 
 func _apply_scale(keep_center := false) -> void:
@@ -568,6 +636,8 @@ func _connect_signals() -> void:
 	for popup_window in [timer_window, note_window, translate_window]:
 		if not popup_window.size_changed.is_connected(_layout_popup_windows):
 			popup_window.size_changed.connect(_layout_popup_windows)
+		if popup_window.has_signal("drag_finished") and not popup_window.is_connected("drag_finished", _save_config):
+			popup_window.connect("drag_finished", _save_config)
 	if not idle_variant_timer.timeout.is_connected(_on_timer_idle_variant_timeout):
 		idle_variant_timer.timeout.connect(_on_timer_idle_variant_timeout)
 	if not button_pet.pressed.is_connected(_on_button_pet_pressed):
@@ -1087,6 +1157,8 @@ func _on_button_note_pressed() -> void:
 	_position_note_window()
 	_load_note_text()
 	note_window.show()
+	note_remembered_open = true
+	_save_config()
 	_grab_focus_next_frame(note_input)
 
 
@@ -1098,6 +1170,8 @@ func _on_button_translate_pressed() -> void:
 	_hide_setting_window()
 	_position_translate_window()
 	translate_window.show()
+	translate_remembered_open = true
+	_save_config()
 	_grab_focus_next_frame(translate_input, true)
 
 
@@ -1106,10 +1180,14 @@ func _on_translate_submitted(text: String) -> void:
 	translate_result.text = word_lookup.format_entry(text, int(text_size) + 6)
 	translate_result.scroll_to_line(0)
 	translate_input.select_all()
+	_save_config()
 
 
 func _hide_translate_window() -> void:
+	_remember_popup_offsets()
 	translate_window.hide()
+	translate_remembered_open = false
+	_save_config()
 
 
 func _on_note_input_text_changed() -> void:
@@ -1139,7 +1217,10 @@ func _hide_note_window() -> void:
 	if note_save_timer != null:
 		note_save_timer.stop()
 	_save_note_text()
+	_remember_popup_offsets()
 	note_window.hide()
+	note_remembered_open = false
+	_save_config()
 
 
 func _show_random_tip() -> void:
@@ -1242,7 +1323,36 @@ func _hide_to_tray() -> void:
 func _show_from_tray() -> void:
 	get_window().show()
 	DisplayServer.window_move_to_foreground()
+	_restore_popups()
 	_update_tray_menu_label()
+
+
+# Reopens the pop-ups the user left open, at their remembered spot next to the pet.
+func _restore_popups(at_startup := false) -> void:
+	if timer_end_time > 0.0 and not timer_window.visible:
+		if at_startup and timer_end_time <= Time.get_unix_time_from_system():
+			# The timer ran out while the app was closed: nothing left to show.
+			timer_end_time = 0.0
+		else:
+			# From the tray, an expired timer still rings as soon as the countdown updates.
+			_place_remembered_popup("timer")
+			_show_timer_countdown()
+	if note_remembered_open and not note_window.visible:
+		_load_note_text()
+		_place_remembered_popup("note")
+		note_window.show()
+	if translate_remembered_open and not translate_window.visible:
+		_place_remembered_popup("translate")
+		translate_window.show()
+
+
+func _place_remembered_popup(key: String) -> void:
+	var popup_window := _get_popup_window(key)
+	if not popup_offsets.has(key):
+		_place_popup(popup_window)
+		return
+	var rect := Rect2i(get_window().position + popup_offsets[key], popup_window.size)
+	popup_window.position = _clamp_rect_to_screen(rect, DisplayServer.screen_get_usable_rect()).position
 
 
 func _update_tray_menu_label() -> void:
@@ -1332,17 +1442,23 @@ func _on_button_timer_ok_pressed() -> void:
 		return
 
 	timer_end_time = Time.get_unix_time_from_system() + minutes * 60.0
-	timer_seconds_remaining = minutes * 60
 	menu_panel.hide()
 	settings_panel.hide()
 	timer_setup_panel.hide()
 	_hide_setting_window()
+	if not timer_window.visible:
+		_position_timer_window()
+	_show_timer_countdown()
+	_save_config()
+
+
+# Shows the countdown for the current timer_end_time (used when starting and restoring a timer).
+func _show_timer_countdown() -> void:
+	timer_seconds_remaining = maxi(0, int(ceil(timer_end_time - Time.get_unix_time_from_system())))
 	timer_panel.show()
 	button_clock.disabled = true
 	clock_sprite.hide()
 	clock_sprite.stop()
-	if not timer_window.visible:
-		_position_timer_window()
 	timer_window.show()
 	_update_timer_label()
 
@@ -1664,6 +1780,7 @@ func _finish_timer() -> void:
 	clock_sprite.show()
 	clock_sprite.play("timeup")
 	_update_mouse_mask()
+	_save_config()
 
 
 func _dismiss_clock_alarm() -> void:
@@ -1671,6 +1788,7 @@ func _dismiss_clock_alarm() -> void:
 
 
 func _close_timer_window() -> void:
+	_remember_popup_offsets()
 	timer_end_time = 0.0
 	timer_seconds_remaining = 0
 	_update_timer_label()
@@ -1679,6 +1797,7 @@ func _close_timer_window() -> void:
 	clock_sprite.stop()
 	clock_sprite.frame = 0
 	timer_window.hide()
+	_save_config()
 
 
 func _position_clock_over_pet() -> void:
@@ -1768,6 +1887,7 @@ func _is_left_button_held() -> bool:
 
 func _stop_drag() -> void:
 	is_dragging = false
+	_save_config()
 	if not drag_changes_animation:
 		idle_variant_timer.paused = drag_idle_timer_was_paused
 		# A one-shot animation may have finished naturally while it was carried.

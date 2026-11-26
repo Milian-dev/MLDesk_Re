@@ -1,5 +1,7 @@
 extends Window
 
+signal drag_finished
+
 var is_right_dragging := false
 var right_drag_offset := Vector2i.ZERO
 
@@ -41,8 +43,11 @@ func _move_window_to_mouse() -> void:
 
 
 func _stop_right_drag() -> void:
+	var was_dragging := is_right_dragging
 	is_right_dragging = false
 	set_process(false)
+	if was_dragging:
+		drag_finished.emit()
 
 
 func _on_visibility_changed() -> void:
