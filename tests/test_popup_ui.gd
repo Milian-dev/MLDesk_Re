@@ -41,6 +41,9 @@ class PopupScene:
 		return fake_mouse
 	func _is_left_button_held() -> bool:
 		return fake_left_held
+	# Headless Godot reports a 0x0 screen, which would clamp every pop-up to (0, 0).
+	func _get_usable_screen_rect() -> Rect2i:
+		return Rect2i(0, 0, 1920, 1080)
 
 # Starts up from a prepared config instead of the user's file.
 class StartupScene:
@@ -179,8 +182,17 @@ func _test_remembered_popups(scene) -> void:
 	_check(not scene.note_window.visible and scene.note_remembered_open, "hiding to the tray keeps the note remembered as open")
 	scene._show_from_tray()
 	_check(scene.note_window.visible and not scene.translate_window.visible, "showing from the tray reopens only the pop-ups the user left open")
-	var expected_note: Vector2i = scene._clamp_rect_to_screen(Rect2i(root.position + Vector2i(123, 45), scene.note_window.size), DisplayServer.screen_get_usable_rect()).position
-	_check(scene.note_window.position == expected_note, "reopened note returns to its spot next to the pet")
+	_check(scene.note_window.position == root.position + Vector2i(123, 45), "reopened note returns to its spot next to the pet")
+	scene._on_button_translate_pressed()
+	scene.note_window.position = Vector2i(100, 100)
+	scene.translate_window.position = scene.note_window.position + Vector2i(scene.note_window.size.x + 9, 6)
+	scene.translate_window.is_right_dragging = true
+	scene.translate_window._stop_right_drag()
+	_check(scene.translate_window.position == Vector2i(100 + scene.note_window.size.x, 100), "releasing a pop-up drag snaps it beside a nearby pop-up")
+	for value in [1.5, 0.75, 1.0]:
+		scene.slider_ui_size.value = value
+		_check(scene.translate_window.position.x == scene.note_window.position.x + scene.note_window.size.x and scene.translate_window.position.y == scene.note_window.position.y, "snapped pop-ups stay snapped after changing UI size to %s" % value)
+	scene._hide_translate_window()
 	scene._hide_note_window()
 	_check(not scene.note_remembered_open, "closing the note remembers it as closed")
 

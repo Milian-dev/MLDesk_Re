@@ -40,6 +40,8 @@ func _initialize() -> void:
 	_check(_find(popup, pet, open, screen) == Vector2i(450, 100), "newest open popup is the first snap target")
 
 	_check_no_overlaps(screen)
+	_check_snapping()
+	_check_scaling_keeps_snaps(screen)
 	scene.free()
 	print("Popup placement: %d checks, %d failures" % [checks, failures])
 	quit(1 if failures > 0 else 0)
@@ -63,6 +65,70 @@ func _check_no_overlaps(screen: Rect2i) -> void:
 					bad += 1
 			open.append(rect)
 	_check(bad == 0, "200 random layouts of 4 popups stay on screen without covering the pet or each other")
+
+
+func _check_snapping() -> void:
+	var other: Array[Rect2i] = [Rect2i(500, 300, 300, 200)]
+	var none: Array[Rect2i] = []
+	# Dropped 10px to the right of the other pop-up and 7px lower: sits flush and tops line up.
+	_check(_snap(Rect2i(810, 307, 300, 200), other) == Vector2i(800, 300), "close to the right side: snaps flush and aligns tops")
+	_check(_snap(Rect2i(188, 295, 300, 200), other) == Vector2i(200, 300), "close to the left side: snaps flush and aligns tops")
+	# Dropped just below the other pop-up, slightly offset sideways: stacks and lines up left edges.
+	_check(_snap(Rect2i(512, 506, 300, 80), other) == Vector2i(500, 500), "close below: stacks under it and aligns left edges")
+	_check(_snap(Rect2i(490, 212, 300, 80), other) == Vector2i(500, 220), "close above: stacks over it and aligns left edges")
+	# A narrower pop-up below lines up its right edge when that is closer.
+	_check(_snap(Rect2i(605, 503, 200, 80), other) == Vector2i(600, 500), "aligns right edges when they are closest")
+	_check(_snap(Rect2i(840, 300, 300, 200), other) == Vector2i(840, 300), "farther than the snap distance: stays where it was dropped")
+	_check(_snap(Rect2i(805, 900, 300, 200), other) == Vector2i(805, 900), "far away on the other axis: no sideways snap")
+	_check(_snap(Rect2i(810, 307, 300, 200), none) == Vector2i(810, 307), "no other pop-ups: stays where it was dropped")
+	_check(scene._snap_popup_position(Rect2i(810, 307, 300, 200), other, 16, 4) == Vector2i(804, 300), "the configured gap is kept between snapped pop-ups")
+	_check(scene._snap_popup_position(Rect2i(810, 307, 300, 200), other, 0, 0) == Vector2i(810, 307), "snap distance 0 turns snapping off")
+	var two: Array[Rect2i] = [Rect2i(500, 300, 300, 200), Rect2i(500, 500, 300, 80)]
+	_check(_snap(Rect2i(806, 503, 300, 200), two) == Vector2i(800, 500), "picks the closest of several nearby edges")
+
+
+func _check_scaling_keeps_snaps(screen: Rect2i) -> void:
+	var pet := Rect2i(700, 600, 100, 100)  # centre (750, 650), below the pop-ups
+
+	# Side by side, tops aligned, sitting above the pet. Grow 1.5x.
+	var rects: Array[Rect2i] = [Rect2i(500, 300, 300, 200), Rect2i(800, 300, 300, 80)]
+	var sizes: Array[Vector2i] = [Vector2i(450, 300), Vector2i(450, 120)]
+	var moved: Array[Vector2i] = scene._scale_popup_layout(rects, sizes, 1.5, pet, screen, 0)
+	_check(moved[1].x == moved[0].x + 450 and moved[1].y == moved[0].y, "side-by-side pop-ups stay flush with tops aligned after growing")
+	_check(moved[0].y + 300 == 500, "the group grows away from the pet: its edge facing the pet stays put")
+
+	# Stacked, left edges aligned. Shrink to 0.75x.
+	rects = [Rect2i(500, 100, 300, 200), Rect2i(500, 300, 300, 80)]
+	sizes = [Vector2i(225, 150), Vector2i(225, 60)]
+	moved = scene._scale_popup_layout(rects, sizes, 0.75, pet, screen, 0)
+	_check(moved[1].y == moved[0].y + 150 and moved[1].x == moved[0].x, "stacked pop-ups stay flush with left edges aligned after shrinking")
+
+	# Whole pixel sizes do not scale exactly (301 * 1.25 = 376.25): no seam may open.
+	rects = [Rect2i(500, 300, 301, 200), Rect2i(801, 300, 300, 200)]
+	sizes = [Vector2i(376, 250), Vector2i(375, 250)]
+	moved = scene._scale_popup_layout(rects, sizes, 1.25, pet, screen, 0)
+	_check(moved[1].x == moved[0].x + 376, "rounding does not open a gap between snapped pop-ups")
+
+	# A group pushed past the screen edge moves as a whole.
+	rects = [Rect2i(1320, 300, 300, 200), Rect2i(1620, 300, 300, 200)]
+	sizes = [Vector2i(600, 400), Vector2i(600, 400)]
+	moved = scene._scale_popup_layout(rects, sizes, 2.0, Rect2i(1700, 600, 100, 100), screen, 0)
+	_check(moved[1].x == moved[0].x + 600 and moved[1].x + 600 <= screen.end.x and moved[0].x >= 0, "a group kept on screen is shifted together, still snapped")
+
+	# Pop-ups that do not touch scale separately; a lone one grows away from the pet.
+	rects = [Rect2i(500, 300, 300, 200), Rect2i(100, 100, 300, 80)]
+	sizes = [Vector2i(450, 300), Vector2i(450, 120)]
+	moved = scene._scale_popup_layout(rects, sizes, 1.5, pet, screen, 0)
+	_check(moved[1] == Vector2i(0, 60), "a separate pop-up scales on its own, away from the pet, kept on screen")
+	_check(moved[0] == Vector2i(375, 200), "the other pop-up is not dragged along by an unrelated one")
+
+	var touching: Array[Rect2i] = [Rect2i(0, 0, 100, 100), Rect2i(100, 0, 50, 50), Rect2i(160, 0, 50, 50)]
+	var groups: Array = scene._group_touching_rects(touching, 0)
+	_check(groups.size() == 2 and groups[0].size() == 2, "only pop-ups whose edges touch are grouped")
+
+
+func _snap(rect: Rect2i, others: Array[Rect2i]) -> Vector2i:
+	return scene._snap_popup_position(rect, others, 16, 0)
 
 
 func _find(popup_size: Vector2i, pet: Rect2i, open: Array[Rect2i], screen: Rect2i) -> Vector2i:

@@ -26,6 +26,7 @@ var stat_max := 3
 var stat_low_threshold := 2
 var stat_decay_interval := 3600.0
 var note_window_gap := 0
+var popup_snap_distance := 16
 var base_pet_window_size := Vector2i(100, 100)
 var base_timer_window_size := Vector2i(300, 80)
 var base_note_window_size := Vector2i(300, 200)
@@ -191,6 +192,7 @@ func _load_user_config() -> void:
 	mood = int(user_config.number(settings, "initial_mood", mood, stat_min, stat_max))
 	health = int(user_config.number(settings, "initial_health", health, stat_min, stat_max))
 	note_window_gap = int(user_config.number(settings, "note_window_gap", note_window_gap))
+	popup_snap_distance = int(user_config.number(settings, "popup_snap_distance", popup_snap_distance, 0.0))
 	base_pet_window_size = user_config.size_value(settings, "pet_window_size", base_pet_window_size)
 	base_timer_window_size = user_config.size_value(settings, "timer_window_size", base_timer_window_size)
 	base_note_window_size = user_config.size_value(settings, "note_window_size", base_note_window_size)
@@ -536,14 +538,89 @@ func _on_slider_text_size_value_changed(value: float) -> void:
 
 
 func _on_slider_ui_size_value_changed(value: float) -> void:
-	ui_size = value
-	_apply_popup_scale()
-	# Keep already-open pop-ups fully on screen after they grow.
-	var usable_rect := DisplayServer.screen_get_usable_rect()
+	var old_scale := _popup_scale()
+	var open_windows: Array[Window] = []
+	var old_rects: Array[Rect2i] = []
 	for popup_window in [timer_window, note_window, translate_window]:
 		if popup_window.visible:
-			popup_window.position = _clamp_rect_to_screen(Rect2i(popup_window.position, popup_window.size), usable_rect).position
+			open_windows.append(popup_window)
+			old_rects.append(Rect2i(popup_window.position, popup_window.size))
+
+	ui_size = value
+	_apply_popup_scale()
+
+	if not open_windows.is_empty() and old_scale > 0.0:
+		var new_sizes: Array[Vector2i] = []
+		for popup_window in open_windows:
+			new_sizes.append(popup_window.size)
+		var new_positions := _scale_popup_layout(
+			old_rects, new_sizes, _popup_scale() / old_scale,
+			_get_pet_screen_rect(), _get_usable_screen_rect(), note_window_gap
+		)
+		for i in open_windows.size():
+			open_windows[i].position = new_positions[i]
 	_save_config()
+
+
+# Repositions open pop-ups after they are resized by `factor`, keeping snapped ones snapped.
+# Pop-ups that touch form a group; each group scales as one block around its point nearest
+# the pet (so it grows away from the pet) and is then moved on screen as a whole.
+func _scale_popup_layout(rects: Array[Rect2i], new_sizes: Array[Vector2i], factor: float, pet_rect: Rect2i, screen: Rect2i, gap: int) -> Array[Vector2i]:
+	var positions: Array[Vector2i] = []
+	for rect in rects:
+		positions.append(rect.position)
+
+	for group in _group_touching_rects(rects, gap):
+		var bounds: Rect2i = rects[group[0]]
+		for i in group:
+			bounds = bounds.merge(rects[i])
+		var pet_center := Vector2(pet_rect.get_center())
+		var anchor := Vector2(
+			clampf(pet_center.x, bounds.position.x, bounds.end.x),
+			clampf(pet_center.y, bounds.position.y, bounds.end.y)
+		)
+
+		for i in group:
+			positions[i] = Vector2i((anchor + (Vector2(rects[i].position) - anchor) * factor).round())
+
+		# Sizes are whole pixels, so rounding can leave a 1px seam; close it against
+		# the pop-ups already placed in the group (nearest the anchor first).
+		var placed: Array[Rect2i] = []
+		var order: Array = group.duplicate()
+		order.sort_custom(func(a, b): return Vector2(positions[a]).distance_to(anchor) < Vector2(positions[b]).distance_to(anchor))
+		for i in order:
+			positions[i] = _snap_popup_position(Rect2i(positions[i], new_sizes[i]), placed, 2, gap)
+			placed.append(Rect2i(positions[i], new_sizes[i]))
+
+		# Keep the whole group on screen without pulling it apart.
+		var new_bounds: Rect2i = placed[0]
+		for rect in placed:
+			new_bounds = new_bounds.merge(rect)
+		var shift := _clamp_rect_to_screen(new_bounds, screen).position - new_bounds.position
+		for i in group:
+			positions[i] += shift
+	return positions
+
+
+# Indices of rects grouped by touching (edges within `gap` + 1px count as touching).
+func _group_touching_rects(rects: Array[Rect2i], gap: int) -> Array:
+	var groups: Array = []
+	var assigned := {}
+	for start in rects.size():
+		if assigned.has(start):
+			continue
+		var group := [start]
+		assigned[start] = true
+		var next := 0
+		while next < group.size():
+			var current: Rect2i = rects[group[next]].grow(gap + 1)
+			for other in rects.size():
+				if not assigned.has(other) and current.intersects(rects[other]):
+					assigned[other] = true
+					group.append(other)
+			next += 1
+		groups.append(group)
+	return groups
 
 
 func _on_slider_pet_size_value_changed(value: float) -> void:
@@ -636,8 +713,9 @@ func _connect_signals() -> void:
 	for popup_window in [timer_window, note_window, translate_window]:
 		if not popup_window.size_changed.is_connected(_layout_popup_windows):
 			popup_window.size_changed.connect(_layout_popup_windows)
-		if popup_window.has_signal("drag_finished") and not popup_window.is_connected("drag_finished", _save_config):
-			popup_window.connect("drag_finished", _save_config)
+		var on_drag_finished := _on_popup_drag_finished.bind(popup_window)
+		if popup_window.has_signal("drag_finished") and not popup_window.is_connected("drag_finished", on_drag_finished):
+			popup_window.connect("drag_finished", on_drag_finished)
 	if not idle_variant_timer.timeout.is_connected(_on_timer_idle_variant_timeout):
 		idle_variant_timer.timeout.connect(_on_timer_idle_variant_timeout)
 	if not button_pet.pressed.is_connected(_on_button_pet_pressed):
@@ -1352,7 +1430,7 @@ func _place_remembered_popup(key: String) -> void:
 		_place_popup(popup_window)
 		return
 	var rect := Rect2i(get_window().position + popup_offsets[key], popup_window.size)
-	popup_window.position = _clamp_rect_to_screen(rect, DisplayServer.screen_get_usable_rect()).position
+	popup_window.position = _clamp_rect_to_screen(rect, _get_usable_screen_rect()).position
 
 
 func _update_tray_menu_label() -> void:
@@ -1743,6 +1821,61 @@ func _is_popup_spot_free(spot: Rect2i, screen: Rect2i, blockers: Array[Rect2i]) 
 		if spot.intersects(blocker):
 			return false
 	return true
+
+
+func _on_popup_drag_finished(popup_window: Window) -> void:
+	var others: Array[Rect2i] = []
+	for other in [timer_window, note_window, translate_window]:
+		if other != popup_window and other.visible:
+			others.append(Rect2i(other.position, other.size))
+	var rect := Rect2i(popup_window.position, popup_window.size)
+	rect.position = _snap_popup_position(rect, others, popup_snap_distance, note_window_gap)
+	popup_window.position = _clamp_rect_to_screen(rect, _get_usable_screen_rect()).position
+	_save_config()
+
+
+# Snaps a released pop-up to nearby pop-ups: an edge within `distance` of another
+# pop-up's facing edge sits flush against it (plus `gap`), and matching edges line up.
+# Each axis snaps on its own, to the closest candidate.
+func _snap_popup_position(rect: Rect2i, others: Array[Rect2i], distance: int, gap: int) -> Vector2i:
+	var best_x := _closest_snap(rect, others, distance, gap, true)
+	var best_y := _closest_snap(rect, others, distance, gap, false)
+	return rect.position + Vector2i(best_x, best_y)
+
+
+func _closest_snap(rect: Rect2i, others: Array[Rect2i], distance: int, gap: int, horizontal: bool) -> int:
+	if distance <= 0:
+		return 0
+	var best_shift := 0
+	var best_distance := distance + 1
+	for other in others:
+		# Only snap along one axis to pop-ups that are near on the other axis.
+		var near := (
+			rect.position.y <= other.end.y + distance and other.position.y <= rect.end.y + distance
+		) if horizontal else (
+			rect.position.x <= other.end.x + distance and other.position.x <= rect.end.x + distance
+		)
+		if not near:
+			continue
+		var start := rect.position.x if horizontal else rect.position.y
+		var end := rect.end.x if horizontal else rect.end.y
+		var other_start := other.position.x if horizontal else other.position.y
+		var other_end := other.end.x if horizontal else other.end.y
+		var shifts := [
+			other_end + gap - start,   # sit after the other pop-up
+			other_start - gap - end,   # sit before the other pop-up
+			other_start - start,       # line up the starting edges
+			other_end - end,           # line up the ending edges
+		]
+		for shift in shifts:
+			if absi(shift) < best_distance:
+				best_distance = absi(shift)
+				best_shift = shift
+	return best_shift
+
+
+func _get_usable_screen_rect() -> Rect2i:
+	return DisplayServer.screen_get_usable_rect()
 
 
 func _clamp_rect_to_screen(rect: Rect2i, screen: Rect2i) -> Rect2i:
