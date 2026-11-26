@@ -183,6 +183,7 @@ func _test_scene_integration() -> void:
 	scene.status_health = scene.get_node("Milian/body/status_health")
 	scene.slider_pet_size = scene.get_node("Window_setting/Control/Window_setting/HSlider_pet_size")
 	scene.slider_text_size = scene.get_node("Window_setting/Control/Window_setting/HSlider_text_size")
+	scene.slider_ui_size = scene.get_node("Window_setting/Control/Window_setting/HSlider_ui_size")
 	scene._load_user_config()
 	_check(not scene.is_inside_tree(), "config inspection avoids application startup")
 	_check(scene.idle_variant_wait.x > 0 and scene.idle_variant_wait.y >= scene.idle_variant_wait.x, "loaded idle wait is usable")

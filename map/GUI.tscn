@@ -337,7 +337,7 @@ region_rect = Rect2(0, 0, 84, 100)
 offset_left = -42.0
 offset_top = -50.0
 offset_right = 72.295
-offset_bottom = 78.0
+offset_bottom = 118.0
 theme = ExtResource("2_l1do4")
 
 [node name="Button_drag" type="Button" parent="Window_setting" unique_id=472589156]
@@ -353,7 +353,7 @@ offset_right = -35.0
 offset_bottom = -43.0
 grow_horizontal = 2
 grow_vertical = 2
-scale = Vector2(11.778478, 16.034456)
+scale = Vector2(11.778478, 21.749)
 
 [node name="Label" type="Label" parent="Window_setting" unique_id=157871963]
 anchors_preset = 8
@@ -410,6 +410,33 @@ max_value = 28.0
 step = 2.0
 value = 16.0
 
+[node name="Label_ui_size" type="Label" parent="Window_setting" unique_id=1739204570]
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -35.5
+offset_top = 36.5
+offset_right = 49.239998
+offset_bottom = 85.5
+grow_horizontal = 2
+grow_vertical = 2
+theme = ExtResource("2_l1do4")
+theme_override_colors/font_color = Color(0.7254902, 0.5294118, 0.3372549, 1)
+text = "UI SIZE"
+
+[node name="HSlider_ui_size" type="HSlider" parent="Window_setting" unique_id=1739204571]
+offset_left = -34.0
+offset_top = 57.0
+offset_right = 64.745
+offset_bottom = 73.0
+theme = ExtResource("2_l1do4")
+min_value = 0.75
+max_value = 2.0
+step = 0.25
+value = 1.0
+
 [node name="Button_startup" type="Button" parent="Window_setting" unique_id=1700701408]
 anchors_preset = -1
 anchor_left = 0.048
@@ -417,9 +444,9 @@ anchor_top = 0.49
 anchor_right = 0.94200003
 anchor_bottom = 0.69000006
 offset_left = -35.048
-offset_top = 47.51
+offset_top = 87.51
 offset_right = 44.187996
-offset_bottom = 69.31
+offset_bottom = 109.31
 grow_vertical = 2
 theme = ExtResource("2_l1do4")
 
@@ -445,9 +472,9 @@ autowrap_mode = 3
 
 [node name="CheckBox_startup" type="CheckBox" parent="Window_setting" unique_id=878788000]
 offset_left = 49.0
-offset_top = 47.0
+offset_top = 87.0
 offset_right = 73.0
-offset_bottom = 71.0
+offset_bottom = 111.0
 theme = ExtResource("2_l1do4")
 
 [connection signal="button_down" from="Window/Button_drag" to="Window" method="_on_button_drag_button_down"]

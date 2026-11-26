@@ -57,6 +57,7 @@ func _run() -> void:
 	_test_close_buttons(scene)
 	_test_timer_reopen_and_alarm(scene)
 	await _test_layout_and_wrapping(scene)
+	await _test_ui_size(scene)
 	scene.queue_free()
 	await process_frame
 	print("Popup UI: %d checks, %d failures" % [checks, failures])
@@ -112,6 +113,38 @@ func _close_button_fits(window: Window) -> bool:
 	var close_button: TextureButton = window.get_node("Button_close")
 	var bounds := Rect2(close_button.position, close_button.size * close_button.scale)
 	return bounds.position.x >= 0.0 and bounds.position.y >= 0.0 and bounds.end.x <= window.size.x and bounds.end.y <= window.size.y
+
+
+func _test_ui_size(scene) -> void:
+	scene.window_scale = 1.0
+	scene.ui_size = 1.0
+	scene._apply_window_scale()
+	var tip_size: Vector2i = scene.tip_window.size
+	scene.slider_ui_size.value = 1.5
+	await process_frame
+	_check(scene.ui_size == 1.5, "UI size slider updates the setting")
+	_check(scene.timer_window.size == Vector2i(450, 120) and scene.note_window.size == Vector2i(450, 300) and scene.translate_window.size == Vector2i(450, 360), "UI size scales timer, note and translation windows")
+	_check(scene.note_panel.scale == Vector2(1.5, 1.5) and scene.note_input.size == Vector2(300, 200), "UI size scales pop-up contents with the window")
+	_check(_close_button_fits(scene.note_window) and _close_button_fits(scene.translate_window) and _close_button_fits(scene.timer_window), "close buttons stay in the corner at a larger UI size")
+	_check(scene.setting_ui.scale == Vector2.ONE and scene.tip_window.size == tip_size, "UI size leaves the settings and tip windows unchanged")
+	_check(scene.clock_sprite.position == Vector2(225, 60), "alarm clock stays centred in the resized timer window")
+	scene.slider_ui_size.value = 1.0
+	await process_frame
+	_check(scene.note_window.size == Vector2i(300, 200), "UI size returns pop-ups to their base size")
+	# Changing UI size from the open settings panel must not resize (and cut off) that panel.
+	scene.setting_window.show()
+	scene.menu_panel.hide()
+	scene.settings_panel.show()
+	scene._update_setting_window_clip()
+	await process_frame
+	var panel_size: Vector2i = scene.setting_window.size
+	for value in [1.5, 2.0, 0.75, 1.0]:
+		scene.slider_ui_size.value = value
+		await process_frame
+		_check(scene.setting_window.size == panel_size, "settings panel keeps its size at UI size %s" % value)
+	scene.setting_window.hide()
+	scene.settings_panel.hide()
+	scene.menu_panel.show()
 
 
 func _test_layout_and_wrapping(scene) -> void:

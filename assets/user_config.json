@@ -2,6 +2,7 @@
 	"settings": {
 		"pet_scale": 2,
 		"text_size": 16,
+		"ui_size": 1,
 		"window_scale": 1,
 		"clock_size": 1.5,
 		"startup_enabled": false,

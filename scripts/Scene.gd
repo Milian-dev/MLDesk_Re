@@ -41,6 +41,7 @@ var pet_scale := 2.0
 var text_size := 16.0
 var last_translate_query := ""
 var window_scale := 1.0
+var ui_size := 1.0
 var clock_size := 1.5
 var startup_enabled := false
 var has_saved_pet_position := false
@@ -126,6 +127,7 @@ var setting_window_open_time := 0.0
 @onready var button_setting: Button = $Window_setting/Control/Window/Button_setting
 @onready var slider_pet_size: HSlider = $Window_setting/Control/Window_setting/HSlider_pet_size
 @onready var slider_text_size: HSlider = $Window_setting/Control/Window_setting/HSlider_text_size
+@onready var slider_ui_size: HSlider = $Window_setting/Control/Window_setting/HSlider_ui_size
 @onready var checkbox_startup: CheckBox = $Window_setting/Control/Window_setting/CheckBox_startup
 @onready var button_timer_ok: Button = $Window_setting/Control/Window_time_setup/Button_timer_ok
 @onready var button_timer_cancel: Button = $Window_setting/Control/Window_time_setup/Button_timer_cancel
@@ -166,6 +168,7 @@ func _load_user_config() -> void:
 	clock_size = user_config.number(settings, "clock_size", clock_size, 0.1)
 	startup_enabled = user_config.boolean(settings, "startup_enabled", startup_enabled)
 	text_size = user_config.number(settings, "text_size", text_size, slider_text_size.min_value, slider_text_size.max_value)
+	ui_size = user_config.number(settings, "ui_size", ui_size, slider_ui_size.min_value, slider_ui_size.max_value)
 	tilt_deadzone = user_config.number(settings, "tilt_deadzone", tilt_deadzone, 0.0)
 	tilt_fast_threshold = user_config.number(settings, "tilt_fast_threshold", tilt_fast_threshold, tilt_deadzone)
 	# Status frames are supplied by the sprite sheet, so configured bounds must fit it.
@@ -308,6 +311,7 @@ func _setup_setting_window() -> void:
 	_apply_window_scale()
 	slider_pet_size.value = pet_scale
 	slider_text_size.value = text_size
+	slider_ui_size.value = ui_size
 	_apply_text_size()
 	checkbox_startup.button_pressed = startup_enabled
 	hand_sprite.hide()
@@ -329,8 +333,8 @@ func _setup_notebook() -> void:
 		var config_file = FileAccess.open(CONFIG_PATH, FileAccess.WRITE)
 		if config_file != null:
 			config_file.store_string(
-				"pet_scale=%s\ntext_size=%s\nstartup_enabled=%s\npet_position_x=%s\npet_position_y=%s\n"
-				% [str(pet_scale), str(text_size), str(startup_enabled), str(get_window().position.x), str(get_window().position.y)]
+				"pet_scale=%s\ntext_size=%s\nui_size=%s\nstartup_enabled=%s\npet_position_x=%s\npet_position_y=%s\n"
+				% [str(pet_scale), str(text_size), str(ui_size), str(startup_enabled), str(get_window().position.x), str(get_window().position.y)]
 			)
 
 	note_save_timer = Timer.new()
@@ -377,6 +381,9 @@ func _load_config() -> void:
 		if parts[0] == "text_size" and parts[1].is_valid_float():
 			text_size = clampf(float(parts[1]), slider_text_size.min_value, slider_text_size.max_value)
 			slider_text_size.value = text_size
+		elif parts[0] == "ui_size" and parts[1].is_valid_float():
+			ui_size = clampf(float(parts[1]), slider_ui_size.min_value, slider_ui_size.max_value)
+			slider_ui_size.value = ui_size
 		elif parts[0] == "pet_scale" and parts[1].is_valid_float():
 			pet_scale = clampf(float(parts[1]), slider_pet_size.min_value, slider_pet_size.max_value)
 			slider_pet_size.value = pet_scale
@@ -402,8 +409,8 @@ func _save_config() -> void:
 	if file != null:
 		var window = get_window()
 		file.store_string(
-			"pet_scale=%s\ntext_size=%s\nstartup_enabled=%s\npet_position_x=%s\npet_position_y=%s\n"
-			% [str(pet_scale), str(text_size), str(startup_enabled), str(window.position.x), str(window.position.y)]
+			"pet_scale=%s\ntext_size=%s\nui_size=%s\nstartup_enabled=%s\npet_position_x=%s\npet_position_y=%s\n"
+			% [str(pet_scale), str(text_size), str(ui_size), str(startup_enabled), str(window.position.x), str(window.position.y)]
 		)
 
 
@@ -460,6 +467,17 @@ func _on_slider_text_size_value_changed(value: float) -> void:
 	_save_config()
 
 
+func _on_slider_ui_size_value_changed(value: float) -> void:
+	ui_size = value
+	_apply_popup_scale()
+	# Keep already-open pop-ups fully on screen after they grow.
+	var usable_rect := DisplayServer.screen_get_usable_rect()
+	for popup_window in [timer_window, note_window, translate_window]:
+		if popup_window.visible:
+			popup_window.position = _clamp_rect_to_screen(Rect2i(popup_window.position, popup_window.size), usable_rect).position
+	_save_config()
+
+
 func _on_slider_pet_size_value_changed(value: float) -> void:
 	pet_scale = value
 	_apply_scale(true)
@@ -480,36 +498,50 @@ func _exit_tree() -> void:
 func _apply_window_scale() -> void:
 	var scale_vec = Vector2(window_scale, window_scale)
 	setting_ui.scale = scale_vec
-	timer_panel.scale = scale_vec
-	note_panel.scale = scale_vec
-	translate_panel.scale = scale_vec
 	tip_panel.scale = scale_vec
-	clock_sprite.scale = scale_vec * clock_size
-
 	setting_window.size = Vector2i(Vector2(setting_ui.size) * window_scale)
-	timer_window.size = Vector2i(Vector2(base_timer_window_size) * window_scale)
-	note_window.size = Vector2i(Vector2(base_note_window_size) * window_scale)
-	translate_window.size = Vector2i(Vector2(base_translate_window_size) * window_scale)
 	tip_window.size = Vector2i(Vector2(base_note_window_size) * window_scale)
+	_apply_popup_scale()
+
+
+# Sizes only the timer, note and translation pop-ups, so the UI size setting never touches the settings panel.
+func _apply_popup_scale() -> void:
+	var popup_scale := _popup_scale()
+	var popup_scale_vec = Vector2(popup_scale, popup_scale)
+	timer_panel.scale = popup_scale_vec
+	note_panel.scale = popup_scale_vec
+	translate_panel.scale = popup_scale_vec
+	clock_sprite.scale = popup_scale_vec * clock_size
+
+	timer_window.size = Vector2i(Vector2(base_timer_window_size) * popup_scale)
+	note_window.size = Vector2i(Vector2(base_note_window_size) * popup_scale)
+	translate_window.size = Vector2i(Vector2(base_translate_window_size) * popup_scale)
 	_layout_popup_windows()
+	clock_sprite.position = Vector2(timer_window.size) * 0.5
+
+
+# Scale of the timer, note and translation pop-ups: the base window scale times the UI size setting.
+func _popup_scale() -> float:
+	return window_scale * ui_size
 
 
 func _layout_popup_windows() -> void:
-	var scale_vec = Vector2(window_scale, window_scale)
+	var popup_scale := _popup_scale()
+	var scale_vec = Vector2(popup_scale, popup_scale)
 	var timer_background: Control = timer_panel.get_node("Panel")
 	timer_background.scale = Vector2.ONE
-	timer_background.size = Vector2(timer_window.size) / window_scale
+	timer_background.size = Vector2(timer_window.size) / popup_scale
 	button_clock.scale = Vector2.ONE
 	button_clock.size = Vector2(timer_window.size)
 	note_input.position = Vector2.ZERO
-	note_input.size = Vector2(note_window.size) / window_scale
+	note_input.size = Vector2(note_window.size) / popup_scale
 	translate_result.position = Vector2.ZERO
-	translate_result.size = Vector2(translate_window.size) / window_scale
+	translate_result.size = Vector2(translate_window.size) / popup_scale
 	translate_input.size.x = translate_result.size.x - 34.0
 	for popup_window in [timer_window, note_window, translate_window]:
 		var close_button: TextureButton = popup_window.get_node("Button_close")
 		close_button.scale = scale_vec
-		close_button.position = Vector2(popup_window.size.x - 24.0 * window_scale, 4.0 * window_scale)
+		close_button.position = Vector2(popup_window.size.x - 24.0 * popup_scale, 4.0 * popup_scale)
 
 
 func _connect_signals() -> void:
@@ -552,6 +584,8 @@ func _connect_signals() -> void:
 		button_setting.pressed.connect(_on_button_setting_pressed)
 	if not slider_text_size.value_changed.is_connected(_on_slider_text_size_value_changed):
 		slider_text_size.value_changed.connect(_on_slider_text_size_value_changed)
+	if not slider_ui_size.value_changed.is_connected(_on_slider_ui_size_value_changed):
+		slider_ui_size.value_changed.connect(_on_slider_ui_size_value_changed)
 	if not slider_pet_size.value_changed.is_connected(_on_slider_pet_size_value_changed):
 		slider_pet_size.value_changed.connect(_on_slider_pet_size_value_changed)
 	if not checkbox_startup.toggled.is_connected(_on_checkbox_startup_toggled):
