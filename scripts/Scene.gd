@@ -1,6 +1,7 @@
 extends Node2D
 
 const UserConfig = preload("res://scripts/UserConfig.gd")
+const WindowsTaskbar = preload("res://scripts/WindowsTaskbar.gd")
 const NOTEBOOK_DIR := "user://data"
 const NOTEBOOK_PATH := "user://data/notebook.txt"
 const WORDS_PATH := "user://data/words.txt"
@@ -9,6 +10,7 @@ const TIPS_PATH := "res://data/tips.txt"
 const STARTUP_ENTRY_NAME := "MLDeskPetStartup.cmd"
 const TRAY_MENU_ID_TOGGLE_VISIBILITY := 1
 const TRAY_MENU_ID_QUIT := 2
+const TRAY_MENU_ID_TOGGLE_TEXT_WINDOWS := 3
 const POPUP_KEYS := ["timer", "note", "translate"]
 
 
@@ -57,6 +59,11 @@ var translate_remembered_open := false
 var popup_offsets: Dictionary = {}
 # Words looked up in the translation window are listed here, one per line.
 var words_path := WORDS_PATH
+var taskbar_helper = WindowsTaskbar.new()
+# Hidden to the tray with "Show/Hide Pet" (or the window's close request).
+var pet_hidden := false
+# Text windows hidden with "Show/Hide Text Windows", shown again by the same item.
+var hidden_text_windows: Array[Window] = []
 
 var drag_offset = Vector2()
 var last_mouse_mask := PackedVector2Array()
@@ -146,6 +153,8 @@ var setting_window_open_time := 0.0
 
 
 func _ready() -> void:
+	# Started first: the helper needs a moment to get ready before it can hide windows.
+	taskbar_helper.start()
 	_load_user_config()
 	_setup_window()
 	_setup_setting_window()
@@ -166,6 +175,8 @@ func _ready() -> void:
 	await get_tree().process_frame
 	_update_mouse_mask()
 	_restore_popups(true)
+	# The pet lives in the system tray, not on the taskbar.
+	taskbar_helper.hide_window(get_window())
 
 	var now = Time.get_unix_time_from_system()
 	last_mouse_move_time = now
@@ -481,7 +492,7 @@ func _get_popup_window(key: String) -> Window:
 
 # Pop-ups follow the pet, so their placement is kept relative to the pet window.
 func _remember_popup_offsets() -> void:
-	if not get_window().visible:
+	if pet_hidden or not get_window().visible:
 		return
 	for key in POPUP_KEYS:
 		var popup_window := _get_popup_window(key)
@@ -644,6 +655,12 @@ func _on_checkbox_startup_toggled(toggled_on: bool) -> void:
 func _exit_tree() -> void:
 	_save_config()
 	_save_note_text()
+	taskbar_helper.stop()
+
+
+func _hide_from_taskbar_when_shown(child_window: Window) -> void:
+	if child_window.visible:
+		taskbar_helper.hide_window.call_deferred(child_window)
 
 func _apply_window_scale() -> void:
 	var scale_vec = Vector2(window_scale, window_scale)
@@ -715,6 +732,11 @@ func _connect_signals() -> void:
 		var on_visibility := _on_popup_visibility_changed.bind(popup_window)
 		if not popup_window.visibility_changed.is_connected(on_visibility):
 			popup_window.visibility_changed.connect(on_visibility)
+	# Each show creates a new native window, which would get its own taskbar button.
+	for child_window in [setting_window, timer_window, note_window, translate_window, tip_window]:
+		var on_shown := _hide_from_taskbar_when_shown.bind(child_window)
+		if not child_window.visibility_changed.is_connected(on_shown):
+			child_window.visibility_changed.connect(on_shown)
 	for popup_window in [timer_window, note_window, translate_window]:
 		if not popup_window.size_changed.is_connected(_layout_popup_windows):
 			popup_window.size_changed.connect(_layout_popup_windows)
@@ -1387,7 +1409,8 @@ func _setup_system_tray() -> void:
 
 	tray_menu = PopupMenu.new()
 	tray_menu.name = "TrayMenu"
-	tray_menu.add_item("Hide Pet", TRAY_MENU_ID_TOGGLE_VISIBILITY)
+	tray_menu.add_item("Show/Hide Pet", TRAY_MENU_ID_TOGGLE_VISIBILITY)
+	tray_menu.add_item("Show/Hide Text Windows", TRAY_MENU_ID_TOGGLE_TEXT_WINDOWS)
 	tray_menu.add_separator()
 	tray_menu.add_item("Quit", TRAY_MENU_ID_QUIT)
 	add_child(tray_menu)
@@ -1408,10 +1431,12 @@ func _setup_system_tray() -> void:
 func _on_tray_menu_id_pressed(id: int) -> void:
 	match id:
 		TRAY_MENU_ID_TOGGLE_VISIBILITY:
-			if get_window().visible:
-				_hide_to_tray()
-			else:
+			if pet_hidden:
 				_show_from_tray()
+			else:
+				_hide_to_tray()
+		TRAY_MENU_ID_TOGGLE_TEXT_WINDOWS:
+			_toggle_text_windows()
 		TRAY_MENU_ID_QUIT:
 			_save_config()
 			get_tree().quit()
@@ -1422,20 +1447,81 @@ func _on_main_window_close_requested() -> void:
 
 
 func _hide_to_tray() -> void:
+	if is_dragging:
+		_stop_drag()
 	_save_config()
-	get_window().hide()
+	pet_hidden = true
+	_set_pet_window_shown(false)
 	_hide_setting_window()
 	timer_window.hide()
 	note_window.hide()
 	translate_window.hide()
-	_update_tray_menu_label()
+	tip_window.hide()
+	hidden_text_windows.clear()
+	_update_tray_menu_items()
 
 
 func _show_from_tray() -> void:
-	get_window().show()
-	DisplayServer.window_move_to_foreground()
+	pet_hidden = false
+	_set_pet_window_shown(true)
 	_restore_popups()
-	_update_tray_menu_label()
+	taskbar_helper.hide_window(get_window())
+	_update_tray_menu_items()
+
+
+# Hides the open text windows (timer, note, translation, tip) or brings back the ones it hid.
+# They still count as open, so closing them this way does not change what is remembered.
+func _toggle_text_windows() -> void:
+	if pet_hidden:
+		return
+	var open_windows: Array[Window] = []
+	for text_window in _text_windows():
+		if text_window.visible:
+			open_windows.append(text_window)
+
+	if not open_windows.is_empty():
+		_remember_popup_offsets()
+		if note_window.visible:
+			_save_note_text()
+		for text_window in open_windows:
+			text_window.hide()
+			# The tip closes itself after a few seconds, so it is not brought back.
+			if text_window != tip_window and not hidden_text_windows.has(text_window):
+				hidden_text_windows.append(text_window)
+		_save_config()
+		return
+
+	if hidden_text_windows.is_empty():
+		# Nothing hidden by this toggle: reopen what the user last left open.
+		_restore_popups()
+		return
+	for text_window in hidden_text_windows.duplicate():
+		text_window.show()
+	hidden_text_windows.clear()
+
+
+func _text_windows() -> Array[Window]:
+	return [timer_window, note_window, translate_window, tip_window]
+
+
+func _update_tray_menu_items() -> void:
+	if tray_menu == null:
+		return
+	var index := tray_menu.get_item_index(TRAY_MENU_ID_TOGGLE_TEXT_WINDOWS)
+	if index != -1:
+		tray_menu.set_item_disabled(index, pet_hidden)
+
+
+# Godot ignores hide() on its main window (it stays on screen and still reports itself as
+# visible), so on Windows the taskbar helper hides and shows the pet window itself.
+func _set_pet_window_shown(shown: bool) -> void:
+	if taskbar_helper.is_running():
+		taskbar_helper.set_window_shown(get_window(), shown)
+	elif shown:
+		get_window().show()
+		DisplayServer.window_move_to_foreground()
+	else:
+		get_window().hide()
 
 
 # Reopens the pop-ups the user left open, at their remembered spot next to the pet.
@@ -1466,18 +1552,6 @@ func _place_remembered_popup(key: String) -> void:
 	popup_window.position = _clamp_rect_to_screen(rect, _get_usable_screen_rect()).position
 
 
-func _update_tray_menu_label() -> void:
-	if tray_menu == null:
-		return
-
-	var item_index = tray_menu.get_item_index(TRAY_MENU_ID_TOGGLE_VISIBILITY)
-	if item_index == -1:
-		return
-
-	if get_window().visible:
-		tray_menu.set_item_text(item_index, "Hide Pet")
-	else:
-		tray_menu.set_item_text(item_index, "Show Pet")
 
 
 func _grab_focus_next_frame(control: Control, select_all: bool = false) -> void:
@@ -1761,6 +1835,10 @@ func _update_status_frames() -> void:
 
 
 func _update_timer_countdown() -> void:
+	# A timer hidden with "Show/Hide Text Windows" comes back when it is time to ring.
+	if hidden_text_windows.has(timer_window) and not pet_hidden and timer_end_time > 0.0 \
+			and Time.get_unix_time_from_system() >= timer_end_time:
+		timer_window.show()
 	if not timer_window.visible or not timer_panel.visible or timer_end_time <= 0.0:
 		return
 
@@ -1947,6 +2025,8 @@ func _on_popup_visibility_changed(popup_window: Window) -> void:
 	popup_open_order.erase(popup_window)
 	if popup_window.visible:
 		popup_open_order.append(popup_window)
+		# Reopened some other way: "Show/Hide Text Windows" no longer owns it.
+		hidden_text_windows.erase(popup_window)
 
 
 func _finish_timer() -> void:

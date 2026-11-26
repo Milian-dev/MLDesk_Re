@@ -76,6 +76,7 @@ func _run() -> void:
 	await _test_ui_size(scene)
 	_test_drag_without_mouse_events(scene)
 	_test_word_list(scene)
+	_test_text_windows_toggle(scene)
 	_test_config_round_trip(scene)
 	_test_remembered_popups(scene)
 	scene.queue_free()
@@ -134,6 +135,45 @@ func _close_button_fits(window: Window) -> bool:
 	var close_button: TextureButton = window.get_node("Button_close")
 	var bounds := Rect2(close_button.position, close_button.size * close_button.scale)
 	return bounds.position.x >= 0.0 and bounds.position.y >= 0.0 and bounds.end.x <= window.size.x and bounds.end.y <= window.size.y
+
+
+func _test_text_windows_toggle(scene) -> void:
+	for window in [scene.timer_window, scene.note_window, scene.translate_window, scene.tip_window]:
+		window.hide()
+	scene.hidden_text_windows.clear()
+	scene._on_button_note_pressed()
+	scene._on_button_translate_pressed()
+	scene.tip_window.show()
+	var note_position: Vector2i = scene.note_window.position
+	scene._toggle_text_windows()
+	_check(not scene.note_window.visible and not scene.translate_window.visible and not scene.tip_window.visible, "hiding text windows hides every open one")
+	_check(scene.note_remembered_open and scene.translate_remembered_open, "hidden text windows still count as open")
+	scene._toggle_text_windows()
+	_check(scene.note_window.visible and scene.translate_window.visible, "showing text windows brings back the ones it hid")
+	_check(not scene.tip_window.visible, "the tip is not brought back, since it closes by itself")
+	_check(scene.note_window.position == note_position, "text windows come back where they were")
+
+	scene._toggle_text_windows()
+	scene._on_button_note_pressed()
+	scene._hide_note_window()
+	scene._toggle_text_windows()
+	_check(scene.translate_window.visible and not scene.note_window.visible, "a window reopened and closed in between is not brought back")
+
+	scene._toggle_text_windows()
+	scene.hidden_text_windows.clear()
+	scene._toggle_text_windows()
+	_check(scene.translate_window.visible, "with nothing hidden by the toggle, showing reopens the windows left open")
+
+	scene._toggle_text_windows()
+	scene.timer_end_time = Time.get_unix_time_from_system() - 1.0
+	scene.timer_panel.show()
+	scene.hidden_text_windows.append(scene.timer_window)
+	scene._update_timer_countdown()
+	_check(scene.timer_window.visible and scene.clock_sprite.visible, "a hidden timer comes back and rings when its time is up")
+	scene._close_timer_window()
+	scene._toggle_text_windows()
+	scene._hide_translate_window()
+	scene.hidden_text_windows.clear()
 
 
 # Uses its own file so the user's real word list is never touched.
