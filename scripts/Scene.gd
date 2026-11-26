@@ -407,12 +407,17 @@ func _save_config() -> void:
 		)
 
 
-func _apply_scale() -> void:
+func _apply_scale(keep_center := false) -> void:
 	$Milian.scale = Vector2(pet_scale, pet_scale)
 	var window = get_window()
-	var current_position = window.position
-	window.size = Vector2i(Vector2(base_pet_window_size) * pet_scale)
-	window.position = _clamp_pet_position(current_position)
+	var new_position = window.position
+	var new_size = Vector2i(Vector2(base_pet_window_size) * pet_scale)
+	if keep_center:
+		# Grow/shrink around the pet's middle instead of its top-left corner.
+		var center = Vector2(window.position) + Vector2(window.size) * 0.5
+		new_position = Vector2i((center - Vector2(new_size) * 0.5).round())
+	window.size = new_size
+	window.position = _clamp_pet_position(new_position)
 
 
 func _restore_saved_pet_position() -> void:
@@ -457,7 +462,7 @@ func _on_slider_text_size_value_changed(value: float) -> void:
 
 func _on_slider_pet_size_value_changed(value: float) -> void:
 	pet_scale = value
-	_apply_scale()
+	_apply_scale(true)
 	_update_mouse_mask()
 	_save_config()
 

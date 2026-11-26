@@ -22,7 +22,7 @@ class SmokeScene:
 		pass
 	func _setup_system_tray() -> void:
 		pass
-	func _apply_scale() -> void:
+	func _apply_scale(_keep_center := false) -> void:
 		pass
 	func _restore_saved_pet_position() -> void:
 		pass

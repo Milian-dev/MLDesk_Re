@@ -23,7 +23,7 @@ class PopupScene:
 		last_saved_note = note_input.text
 	func _setup_system_tray() -> void:
 		pass
-	func _apply_scale() -> void:
+	func _apply_scale(_keep_center := false) -> void:
 		pass
 	func _restore_saved_pet_position() -> void:
 		pass
