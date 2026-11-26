@@ -47,6 +47,8 @@ var has_saved_pet_position := false
 var saved_pet_position := Vector2i.ZERO
 
 var drag_offset = Vector2()
+var last_mouse_mask := PackedVector2Array()
+var opaque_rect_cache: Dictionary = {}
 var last_mouse_global := Vector2.ZERO
 var drag_velocity_x := 0.0
 
@@ -611,6 +613,7 @@ func _process(_delta: float) -> void:
 	_update_timer_countdown()
 	_close_setting_window_if_mouse_left()
 	_refresh_interactible()
+	_update_mouse_mask()
 
 
 func INTERACTION():
@@ -785,24 +788,82 @@ func _close_setting_window_if_mouse_left() -> void:
 	_hide_setting_window()
 
 
+# Limits the pet window's clickable (and, on Windows, drawn) area to the visible pet,
+# so clicks on the transparent background reach whatever is behind the window.
 func _update_mouse_mask() -> void:
+	var points := PackedVector2Array()
+
+	# The hit box is laid out in window pixels already (see _is_mouse_on_pet).
 	var shape = collision_shape.shape
-	var polygons: Array[PackedVector2Array] = []
-
 	if shape is RectangleShape2D:
-		var half_size = shape.size * 0.5
-		var xf = collision_shape.global_transform
+		var half_size: Vector2 = shape.size * 0.5
+		var xf: Transform2D = collision_shape.global_transform
+		points.append(xf * Vector2(-half_size.x, -half_size.y))
+		points.append(xf * Vector2(half_size.x, -half_size.y))
+		points.append(xf * Vector2(half_size.x, half_size.y))
+		points.append(xf * Vector2(-half_size.x, half_size.y))
 
-		var poly := PackedVector2Array([
-			xf * Vector2(-half_size.x, -half_size.y),
-			xf * Vector2(half_size.x, -half_size.y),
-			xf * Vector2(half_size.x, half_size.y),
-			xf * Vector2(-half_size.x, half_size.y),
-		])
+	# Windows also stops drawing outside the region, so cover every opaque pixel shown.
+	for sprite in [body_node, face_sprite, hand_sprite, status_mood, status_health]:
+		_append_sprite_opaque_corners(sprite, points)
 
-		polygons.append(poly)
+	var polygon := PackedVector2Array()
+	if points.size() >= 3:
+		polygon = Geometry2D.convex_hull(points)
+		for i in polygon.size():
+			polygon[i] = polygon[i].round()
 
-	DisplayServer.window_set_mouse_passthrough(polygons)
+	if polygon == last_mouse_mask:
+		return
+	last_mouse_mask = polygon
+	DisplayServer.window_set_mouse_passthrough(polygon)
+
+
+func _append_sprite_opaque_corners(sprite: AnimatedSprite2D, points: PackedVector2Array) -> void:
+	if sprite == null or not sprite.is_visible_in_tree() or sprite.sprite_frames == null:
+		return
+	if not sprite.sprite_frames.has_animation(sprite.animation):
+		return
+	if sprite.frame >= sprite.sprite_frames.get_frame_count(sprite.animation):
+		return
+	var texture := sprite.sprite_frames.get_frame_texture(sprite.animation, sprite.frame)
+	if texture == null:
+		return
+
+	var used := _get_texture_opaque_rect(texture)
+	if used.size == Vector2.ZERO:
+		return
+
+	var frame_size := texture.get_size()
+	if sprite.flip_h:
+		used.position.x = frame_size.x - used.end.x
+	if sprite.flip_v:
+		used.position.y = frame_size.y - used.end.y
+	var origin := sprite.offset
+	if sprite.centered:
+		origin -= (frame_size * 0.5).floor()
+	used.position += origin
+
+	var xf := sprite.get_global_transform_with_canvas()
+	points.append(xf * used.position)
+	points.append(xf * Vector2(used.end.x, used.position.y))
+	points.append(xf * used.end)
+	points.append(xf * Vector2(used.position.x, used.end.y))
+
+
+func _get_texture_opaque_rect(texture: Texture2D) -> Rect2:
+	var key := texture.get_instance_id()
+	if opaque_rect_cache.has(key):
+		return opaque_rect_cache[key]
+
+	var rect := Rect2(Vector2.ZERO, texture.get_size())
+	var image := texture.get_image()
+	if image != null and not image.is_empty():
+		if image.is_compressed():
+			image.decompress()
+		rect = Rect2(image.get_used_rect())
+	opaque_rect_cache[key] = rect
+	return rect
 
 
 func _get_active_setting_panel() -> Node2D:
@@ -847,15 +908,13 @@ func _update_setting_window_clip(keep_mouse_inside := false) -> void:
 	if keep_mouse_inside:
 		_nudge_setting_window_to_mouse()
 
-	var polygons: Array[PackedVector2Array] = [
-		PackedVector2Array([
-			clip_rect.position,
-			Vector2(clip_rect.end.x, clip_rect.position.y),
-			clip_rect.end,
-			Vector2(clip_rect.position.x, clip_rect.end.y),
-		])
-	]
-	DisplayServer.window_set_mouse_passthrough(polygons, setting_window.get_window_id())
+	var polygon := PackedVector2Array([
+		clip_rect.position,
+		Vector2(clip_rect.end.x, clip_rect.position.y),
+		clip_rect.end,
+		Vector2(clip_rect.position.x, clip_rect.end.y),
+	])
+	DisplayServer.window_set_mouse_passthrough(polygon, setting_window.get_window_id())
 
 
 func _nudge_setting_window_to_mouse() -> void:
@@ -890,8 +949,7 @@ func _nudge_setting_window_to_mouse() -> void:
 
 
 func _clear_setting_window_mouse_passthrough() -> void:
-	var polygons: Array[PackedVector2Array] = []
-	DisplayServer.window_set_mouse_passthrough(polygons, setting_window.get_window_id())
+	DisplayServer.window_set_mouse_passthrough(PackedVector2Array(), setting_window.get_window_id())
 
 
 func _hide_setting_window() -> void:
